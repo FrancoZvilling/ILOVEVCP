@@ -17,6 +17,16 @@ function mapLocalityRow(row) {
   };
 }
 
+function mapCategoryRow(row) {
+  return {
+    id: row.id === 'nocturna' ? 'nocturno' : row.id,
+    nombre: row.nombre,
+    beneficioMax: row.beneficio_max || '',
+    icono: row.icono || 'Tag',
+    palabrasClave: Array.isArray(row.palabras_clave) ? row.palabras_clave : []
+  };
+}
+
 function mapBusinessRow(row, mainPromo = null) {
   const hasSuggestedLoc = Boolean(row.propuesta_nueva_localidad);
   const hasSuggestedCat = Boolean(row.propuesta_nuevo_rubro);
@@ -30,7 +40,7 @@ function mapBusinessRow(row, mainPromo = null) {
       : row.localidad_id,
     isNewLocalitySuggested: hasSuggestedLoc,
     suggestedLocalityData: row.propuesta_nueva_localidad || null,
-    categoriaId: row.categoria_id || 'gastronomia',
+    categoriaId: row.categoria_id === 'nocturna' ? 'nocturno' : row.categoria_id || 'gastronomia',
     categoriaNombre: hasSuggestedCat ? row.propuesta_nuevo_rubro : row.categoria_id,
     isNewCategorySuggested: hasSuggestedCat,
     nombre: row.nombre,
@@ -40,6 +50,10 @@ function mapBusinessRow(row, mainPromo = null) {
     estado: row.estado || 'aprobado',
     rating: Number(row.rating_promedio ?? 5.0),
     reviewsCount: Number(row.total_resenas ?? 0),
+    vistasPerfil: Number(row.vistas_perfil ?? 0),
+    clicsRutaMapa: Number(row.clics_ruta_mapa ?? 0),
+    clicsWhatsapp: Number(row.clics_whatsapp ?? 0),
+    guardadosCount: Number(row.guardados_count ?? 0),
     direccion: row.direccion || '',
     horario: row.horario || 'Consultar horarios',
     distancia: row.distancia_texto || `${row.distancia_km ?? 0.5} km`,
@@ -68,7 +82,41 @@ function mapBusinessRow(row, mainPromo = null) {
   };
 }
 
-function mapPromotionRow(row, comercioNombre = '', redemptionsForPromo = [], isSaved = false) {
+function mapPromotionRow(
+  row,
+  comercioNombre = '',
+  redemptionsForPromo = [],
+  isSaved = false,
+  currentUserId = null
+) {
+  const mappedHistory = redemptionsForPromo
+    .map((canje) => ({
+      id: canje.id,
+      turistaId: canje.turista_id || null,
+      fechaCanjeIso: canje.fecha_canje || null,
+      fecha: canje.fecha_canje
+        ? new Date(canje.fecha_canje).toLocaleString('es-AR', {
+            day: '2-digit',
+            month: '2-digit',
+            year: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit'
+          }) + ' hs'
+        : 'Reciente',
+      comercio: comercioNombre || 'Comercio',
+      turista: canje.turista_alias || 'Turista Verificado',
+      descuento: canje.descuento_aplicado || row.descuento
+    }))
+    .sort((a, b) => {
+      const timeA = a.fechaCanjeIso ? new Date(a.fechaCanjeIso).getTime() : 0;
+      const timeB = b.fechaCanjeIso ? new Date(b.fechaCanjeIso).getTime() : 0;
+      return timeB - timeA;
+    });
+
+  const misCanjes = currentUserId
+    ? mappedHistory.filter((h) => h.turistaId === currentUserId)
+    : [];
+
   return {
     id: row.id,
     localidadId: row.localidad_id || 'carlos-paz',
@@ -85,22 +133,13 @@ function mapPromotionRow(row, comercioNombre = '', redemptionsForPromo = [], isS
     condiciones: row.condiciones || 'Presentando el QR en mostrador.',
     activa: row.activa !== false,
     guardado: isSaved,
-    vecesUsado: Number(row.veces_usado ?? redemptionsForPromo.length),
-    historialCanjes: redemptionsForPromo.map((canje) => ({
-      id: canje.id,
-      fecha: canje.fecha_canje
-        ? new Date(canje.fecha_canje).toLocaleString('es-AR', {
-            day: '2-digit',
-            month: '2-digit',
-            year: 'numeric',
-            hour: '2-digit',
-            minute: '2-digit'
-          }) + ' hs'
-        : 'Reciente',
-      comercio: comercioNombre || 'Comercio',
-      turista: canje.turista_alias || 'Turista Verificado',
-      descuento: canje.descuento_aplicado || row.descuento
-    }))
+    // Contador global de toda la ciudad (usado en Métricas de Comercio y Admin)
+    vecesUsado: Number(row.veces_usado ?? 0),
+    vecesUsadoGlobal: Number(row.veces_usado ?? 0),
+    // Contador e historial personal exclusivo del turista logueado
+    misCanjesCount: misCanjes.length,
+    misCanjes,
+    historialCanjes: mappedHistory
   };
 }
 
@@ -162,6 +201,7 @@ export async function fetchAllDatabaseState() {
   try {
     const [
       locRes,
+      catRes,
       bizRes,
       promoRes,
       canjesRes,
@@ -170,6 +210,7 @@ export async function fetchAllDatabaseState() {
       sessionRes
     ] = await Promise.all([
       supabase.from('localidades').select('*').order('distancia_km', { ascending: true }),
+      supabase.from('categorias').select('*').eq('activa', true).order('orden', { ascending: true }),
       supabase.from('comercios').select('*').order('es_destacado', { ascending: false }),
       supabase.from('promociones').select('*').order('created_at', { ascending: false }),
       supabase.from('cupones_canjes').select('*').order('fecha_canje', { ascending: false }),
@@ -230,19 +271,21 @@ export async function fetchAllDatabaseState() {
         pRow,
         parentBiz?.nombre,
         redemptions,
-        savedPromoIds.includes(pRow.id)
+        savedPromoIds.includes(pRow.id),
+        userId
       );
     });
 
     return {
       localities: (locRes.data || []).map(mapLocalityRow),
+      categories: (catRes.data || []).map(mapCategoryRow),
       businesses: approvedOrPausedBiz,
       pendingBusinesses: pendingBiz,
       coupons: mappedCoupons,
       events: (evtRes.data || []).map(mapEventRow),
       reviews: (revRes.data || []).map(mapReviewRow),
-      savedBusinessIds: savedBizIds.length > 0 ? savedBizIds : null,
-      savedEventIds: savedEvtIds.length > 0 ? savedEvtIds : null
+      savedBusinessIds: savedBizIds,
+      savedEventIds: savedEvtIds
     };
   } catch (err) {
     console.warn('[Database] Usando estado local mientras se configura Supabase:', err.message);
@@ -329,20 +372,28 @@ export async function registerPendingBusinessInDb(newBiz) {
   });
 }
 
-export async function redeemCouponViaRpc(couponCodeOrId, comercioId = null) {
-  if (!isSupabaseConfigured || !supabase) return null;
+export async function redeemCouponViaRpc(
+  couponCodeOrId,
+  comercioId = null,
+  touristId = null,
+  touristAlias = 'Turista Verificado'
+) {
+  if (!isSupabaseConfigured || !supabase) {
+    return { data: null, error: 'Supabase no configurado en este entorno.' };
+  }
 
   const { data, error } = await supabase.rpc('redeem_coupon_qr', {
     p_codigo: couponCodeOrId,
     p_comercio_id: comercioId,
-    p_turista_alias: 'Turista Verificado'
+    p_turista_id: touristId || null,
+    p_turista_alias: touristAlias || 'Turista Verificado'
   });
 
   if (error) {
     console.warn('[RPC redeem_coupon_qr]', error.message);
-    return null;
+    return { data: null, error: error.message };
   }
-  return data;
+  return { data, error: null };
 }
 
 export async function createPromotionInDb(newCoupon) {
@@ -538,4 +589,146 @@ export async function toggleEventActiveInDb(evtId, nextActivo) {
 export async function deleteEventInDb(evtId) {
   if (!isSupabaseConfigured || !supabase) return;
   await supabase.from('eventos_municipales').delete().eq('id', evtId);
+}
+
+/* ============================================================================
+   REALTIME DE LOCALIDADES (TIEMPO REAL CON SUPABASE WEBSOCKETS)
+   ============================================================================ */
+
+export async function fetchLocalitiesFromDb() {
+  if (!isSupabaseConfigured || !supabase) return null;
+  const { data, error } = await supabase
+    .from('localidades')
+    .select('*')
+    .order('distancia_km', { ascending: true });
+
+  if (error || !data) return null;
+  return data.map(mapLocalityRow);
+}
+
+export function subscribeToLocalitiesRealtime(onLocalitiesUpdated) {
+  if (!isSupabaseConfigured || !supabase || !onLocalitiesUpdated) {
+    return () => {};
+  }
+
+  const channel = supabase
+    .channel('realtime-localidades')
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'localidades' },
+      async () => {
+        const freshLocalities = await fetchLocalitiesFromDb();
+        if (freshLocalities && freshLocalities.length > 0) {
+          onLocalitiesUpdated(freshLocalities);
+        }
+      }
+    )
+    .subscribe();
+
+  return () => {
+    supabase.removeChannel(channel);
+  };
+}
+
+/**
+ * Registra en Supabase (+1 atómico vía RPC segura) una interacción real del usuario:
+ * 'vistas_perfil' | 'clics_ruta_mapa' | 'clics_whatsapp'
+ */
+export async function incrementBusinessMetricInDb(comercioId, metricName) {
+  if (!isSupabaseConfigured || !supabase || !comercioId) return;
+
+  const { error } = await supabase.rpc('increment_business_metric', {
+    p_comercio_id: comercioId,
+    p_metric: metricName
+  });
+
+  if (error) {
+    console.warn('[Metric RPC]', error.message);
+  }
+}
+
+/**
+ * Suma o resta 1 "Me gusta" en una reseña mediante RPC segura en PostgreSQL
+ */
+export async function toggleReviewLikeInDb(reviewId, delta = 1) {
+  if (!isSupabaseConfigured || !supabase || !reviewId) return;
+
+  const { error } = await supabase.rpc('toggle_review_like', {
+    p_review_id: reviewId,
+    p_delta: delta
+  });
+
+  if (error) {
+    console.warn('[Review Like RPC]', error.message);
+  }
+}
+
+/**
+ * Suscripción en Tiempo Real (WebSockets) para el catálogo vivo del Home y la Ficha:
+ * comercios, promociones, eventos municipales, categorías y reseñas.
+ */
+export function subscribeToCatalogRealtime(onCatalogChange) {
+  if (!isSupabaseConfigured || !supabase || !onCatalogChange) {
+    return () => {};
+  }
+
+  let debounceTimer = null;
+  const triggerRefresh = () => {
+    if (debounceTimer) clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(() => {
+      onCatalogChange();
+    }, 300);
+  };
+
+  const channel = supabase
+    .channel('realtime-home-catalog')
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'comercios' }, triggerRefresh)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'promociones' }, triggerRefresh)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'cupones_canjes' }, triggerRefresh)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'eventos_municipales' }, triggerRefresh)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'categorias' }, triggerRefresh)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'resenas' }, triggerRefresh)
+    .subscribe();
+
+  return () => {
+    if (debounceTimer) clearTimeout(debounceTimer);
+    supabase.removeChannel(channel);
+  };
+}
+
+/**
+ * Suscripción en Tiempo Real específica para el modal de Cupón QR abierto por un Turista.
+ * Detecta al instante cuando el comercio valida su QR en mostrador (INSERT en cupones_canjes).
+ */
+export function subscribeToTouristCouponRedemption({
+  couponId,
+  touristId,
+  onRedeemed
+}) {
+  if (!isSupabaseConfigured || !supabase || !couponId || !touristId || !onRedeemed) {
+    return () => {};
+  }
+
+  const channel = supabase
+    .channel(`tourist-qr-${couponId}-${touristId}-${Date.now()}`)
+    .on(
+      'postgres_changes',
+      {
+        event: 'INSERT',
+        schema: 'public',
+        table: 'cupones_canjes',
+        filter: `promocion_id=eq.${couponId}`
+      },
+      (payload) => {
+        const row = payload?.new;
+        if (row && row.turista_id === touristId) {
+          onRedeemed(row);
+        }
+      }
+    )
+    .subscribe();
+
+  return () => {
+    supabase.removeChannel(channel);
+  };
 }

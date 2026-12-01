@@ -24,6 +24,7 @@ import { comerciosMock } from '../../data/mocks/comercios';
 export default function BusinessDetail({
   comercio,
   userName = '',
+  businessCoupons = [],
   onBack,
   onNavigateToMap,
   onOpenCoupon,
@@ -32,7 +33,9 @@ export default function BusinessDetail({
   allComercios = [],
   onSelectRelatedBusiness,
   reviews = reviewsMock,
-  onAddReview
+  onAddReview,
+  onToggleReviewLike,
+  onTrackWhatsappClick
 }) {
   const [isFavorite, setIsFavorite] = useState(isSaved);
   const [likedReviews, setLikedReviews] = useState({});
@@ -51,14 +54,18 @@ export default function BusinessDetail({
     if (userName) setNewReviewAuthor(userName);
   }, [userName]);
 
-  // Filtramos las reseñas de este comercio (o usamos las base si el comercio aún no tiene propias)
-  const businessReviews = reviews.filter((r) => r.comercioId === comercio?.id);
-  const displayedReviews =
-    businessReviews.length > 0
-      ? businessReviews
-      : reviews.filter((r) => r.comercioId === 'resto-lago');
+  // Reseñas 100% reales y exclusivas de este comercio (sin mezclar otros locales)
+  const displayedReviews = reviews.filter((r) => r.comercioId === comercio?.id);
 
-  // Cálculo matemático en tiempo real del promedio de estrellas y total de reseñas visibles
+  // Promociones activas reales del local (muestra todas las que creó el comerciante)
+  const activePromosToDisplay =
+    businessCoupons.length > 0
+      ? businessCoupons
+      : comercio?.promocionPrincipal
+      ? [comercio.promocionPrincipal]
+      : [];
+
+  // Cálculo matemático en tiempo real del promedio de estrellas y total de reseñas
   const liveReviewsCount = displayedReviews.length;
   const liveRatingAverage =
     liveReviewsCount > 0
@@ -150,7 +157,7 @@ export default function BusinessDetail({
     );
 
     if (onAddReview) {
-      onAddReview(comercio.id, createdReview, nextAvg, nextCount, businessReviews.length === 0 ? displayedReviews : null);
+      onAddReview(comercio.id, createdReview, nextAvg, nextCount);
     }
 
     setNewReviewComment('');
@@ -180,10 +187,15 @@ export default function BusinessDetail({
     });
 
   const toggleReviewLike = (reviewId) => {
+    const alreadyLiked = Boolean(likedReviews[reviewId]);
+    const delta = alreadyLiked ? -1 : 1;
     setLikedReviews((prev) => ({
       ...prev,
-      [reviewId]: !prev[reviewId]
+      [reviewId]: !alreadyLiked
     }));
+    if (onToggleReviewLike) {
+      onToggleReviewLike(reviewId, delta);
+    }
   };
 
   const galleryImages =
@@ -302,9 +314,10 @@ export default function BusinessDetail({
 
           <button
             type="button"
-            onClick={() =>
-              window.open(`https://wa.me/${comercio.whatsapp?.replace(/\+/g, '')}`, '_blank')
-            }
+            onClick={() => {
+              if (onTrackWhatsappClick) onTrackWhatsappClick(comercio.id);
+              window.open(`https://wa.me/${comercio.whatsapp?.replace(/\+/g, '')}`, '_blank');
+            }}
             className="flex items-center justify-center gap-1.5 py-3 px-2 rounded-xl bg-gold-gradient text-[#0B0B0E] text-xs font-bold transition-all shadow-gold-glow/20 hover:brightness-105 cursor-pointer"
           >
             <MessageCircle className="w-4 h-4 fill-[#0B0B0E]" />
@@ -363,41 +376,57 @@ export default function BusinessDetail({
           </div>
         </section>
 
-        {/* 5. Tarjeta Destacada de Cupón QR (Solo si el comercio tiene promoción activa) */}
-        {comercio.promocionPrincipal && (
-          <section className="pt-2">
-            <div
-              onClick={() => onOpenCoupon && onOpenCoupon(comercio.promocionPrincipal)}
-              className="relative rounded-2xl p-4 overflow-hidden border border-dashed border-[#D4AF37] bg-gradient-to-r from-[#211B10] via-[#1A1710] to-[#141418] shadow-gold-glow/20 cursor-pointer hover:border-[#F5D77F] transition-all duration-200"
-            >
-              <div className="flex items-center justify-between gap-3">
-                {/* Información del Beneficio */}
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2">
-                    <div className="p-1.5 rounded-lg bg-[#D4AF37]/20 text-[#E5C07B]">
-                      <Tag className="w-4 h-4" />
-                    </div>
-                    <h3 className="text-base font-bold text-white tracking-wide">
-                      {comercio.promocionPrincipal.titulo}
-                    </h3>
-                  </div>
-                  <p className="text-xs text-gray-300 pt-1">
-                    {comercio.promocionPrincipal.validez}
-                  </p>
-                  <p className="text-[11px] text-gray-400">
-                    {comercio.promocionPrincipal.condicion}
-                  </p>
-                </div>
+        {/* 5. Beneficios y Cupones QR Activos del Local (Muestra todas sus promociones activas) */}
+        {activePromosToDisplay.length > 0 && (
+          <section className="pt-2 space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-bold text-white tracking-wide flex items-center gap-1.5">
+                <Tag className="w-4 h-4 text-[#E5C07B]" />
+                <span>
+                  {activePromosToDisplay.length === 1
+                    ? 'Beneficio QR Activo'
+                    : `Beneficios QR Activos (${activePromosToDisplay.length})`}
+                </span>
+              </h2>
+            </div>
 
-                {/* Botón Cuadrado QR Dorado (Invita a abrir el cupón completo) */}
-                <div className="shrink-0 w-20 h-20 rounded-2xl bg-gradient-to-br from-[#F5D77F] via-[#D4AF37] to-[#AA7C26] p-2 flex flex-col items-center justify-center text-[#0B0B0E] shadow-[0_4px_16px_rgba(212,175,55,0.35)] group-hover:scale-105 transition-all duration-200">
-                  <QrCode className="w-8 h-8 stroke-[2.2] text-[#0B0B0E]" />
-                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#0B0B0E] mt-1">
-                    Ver QR
-                  </span>
+            {activePromosToDisplay.map((promo, idx) => (
+              <div
+                key={promo.id || promo.codigo || idx}
+                onClick={() => onOpenCoupon && onOpenCoupon(promo)}
+                className="group relative rounded-2xl p-4 overflow-hidden border border-dashed border-[#D4AF37] bg-gradient-to-r from-[#211B10] via-[#1A1710] to-[#141418] shadow-gold-glow/20 cursor-pointer hover:border-[#F5D77F] transition-all duration-200"
+              >
+                <div className="flex items-center justify-between gap-3">
+                  {/* Información del Beneficio */}
+                  <div className="space-y-1 min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      {promo.descuento && (
+                        <span className="shrink-0 px-2 py-0.5 rounded-lg bg-[#D4AF37]/20 border border-[#D4AF37]/40 text-[#F5D77F] text-[10px] font-black uppercase">
+                          {promo.descuento}
+                        </span>
+                      )}
+                      <h3 className="text-sm sm:text-base font-bold text-white tracking-wide truncate">
+                        {promo.titulo}
+                      </h3>
+                    </div>
+                    <p className="text-xs text-gray-300 pt-0.5">
+                      {promo.validez || 'Válido todos los días'}
+                    </p>
+                    <p className="text-[11px] text-gray-400">
+                      {promo.condiciones || promo.condicion || 'Presentando el QR en mostrador.'}
+                    </p>
+                  </div>
+
+                  {/* Botón Cuadrado QR Dorado */}
+                  <div className="shrink-0 w-20 h-20 rounded-2xl bg-gradient-to-br from-[#F5D77F] via-[#D4AF37] to-[#AA7C26] p-2 flex flex-col items-center justify-center text-[#0B0B0E] shadow-[0_4px_16px_rgba(212,175,55,0.35)] group-hover:scale-105 transition-all duration-200">
+                    <QrCode className="w-8 h-8 stroke-[2.2] text-[#0B0B0E]" />
+                    <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#0B0B0E] mt-1">
+                      Ver QR
+                    </span>
+                  </div>
                 </div>
               </div>
-            </div>
+            ))}
           </section>
         )}
 
@@ -435,54 +464,65 @@ export default function BusinessDetail({
 
           {/* Lista de Reseñas */}
           <div className="space-y-3 pt-1">
-            {displayedReviews.map((rev) => {
-              const isLiked = likedReviews[rev.id];
-              return (
-                <div
-                  key={rev.id}
-                  className="bg-[#141418] border border-white/5 rounded-2xl p-3.5 space-y-2"
-                >
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2.5">
-                      <div
-                        className={`w-8 h-8 rounded-full ${rev.inicialBg} font-bold text-xs flex items-center justify-center shadow-inner`}
-                      >
-                        {rev.inicial}
-                      </div>
-                      <div>
-                        <h4 className="text-xs font-bold text-white">{rev.autor}</h4>
-                        <div className="flex items-center gap-2 text-[10px] text-gray-400">
-                          <div className="flex text-[#E5C07B]">
-                            {[...Array(rev.rating)].map((_, i) => (
-                              <Star
-                                key={i}
-                                className="w-2.5 h-2.5 fill-[#E5C07B] stroke-[#E5C07B]"
-                              />
-                            ))}
+            {displayedReviews.length === 0 ? (
+              <div className="p-5 rounded-2xl bg-[#141418] border border-white/5 text-center space-y-2">
+                <p className="text-xs font-semibold text-white">
+                  Todavía no hay reseñas para {comercio.nombre}
+                </p>
+                <p className="text-[11px] text-gray-400">
+                  ¡Sé el primero en compartir tu experiencia con otros turistas!
+                </p>
+              </div>
+            ) : (
+              displayedReviews.map((rev) => {
+                const isLiked = likedReviews[rev.id];
+                return (
+                  <div
+                    key={rev.id}
+                    className="bg-[#141418] border border-white/5 rounded-2xl p-3.5 space-y-2"
+                  >
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2.5">
+                        <div
+                          className={`w-8 h-8 rounded-full ${rev.inicialBg} font-bold text-xs flex items-center justify-center shadow-inner`}
+                        >
+                          {rev.inicial}
+                        </div>
+                        <div>
+                          <h4 className="text-xs font-bold text-white">{rev.autor}</h4>
+                          <div className="flex items-center gap-2 text-[10px] text-gray-400">
+                            <div className="flex text-[#E5C07B]">
+                              {[...Array(rev.rating)].map((_, i) => (
+                                <Star
+                                  key={i}
+                                  className="w-2.5 h-2.5 fill-[#E5C07B] stroke-[#E5C07B]"
+                                />
+                              ))}
+                            </div>
+                            <span>{rev.fecha}</span>
                           </div>
-                          <span>{rev.fecha}</span>
                         </div>
                       </div>
                     </div>
-                  </div>
 
-                  <p className="text-xs text-gray-300 leading-relaxed">{rev.comentario}</p>
+                    <p className="text-xs text-gray-300 leading-relaxed">{rev.comentario}</p>
 
-                  <div className="flex items-center justify-start pt-1">
-                    <button
-                      type="button"
-                      onClick={() => toggleReviewLike(rev.id)}
-                      className={`flex items-center gap-1.5 text-[11px] transition-colors cursor-pointer ${
-                        isLiked ? 'text-[#E5C07B] font-semibold' : 'text-gray-400 hover:text-white'
-                      }`}
-                    >
-                      <ThumbsUp className={`w-3.5 h-3.5 ${isLiked ? 'fill-[#E5C07B]' : ''}`} />
-                      <span>{rev.likes + (isLiked ? 1 : 0)}</span>
-                    </button>
+                    <div className="flex items-center justify-start pt-1">
+                      <button
+                        type="button"
+                        onClick={() => toggleReviewLike(rev.id)}
+                        className={`flex items-center gap-1.5 text-[11px] transition-colors cursor-pointer ${
+                          isLiked ? 'text-[#E5C07B] font-semibold' : 'text-gray-400 hover:text-white'
+                        }`}
+                      >
+                        <ThumbsUp className={`w-3.5 h-3.5 ${isLiked ? 'fill-[#E5C07B]' : ''}`} />
+                        <span>{rev.likes || 0}</span>
+                      </button>
+                    </div>
                   </div>
-                </div>
-              );
-            })}
+                );
+              })
+            )}
           </div>
         </section>
 

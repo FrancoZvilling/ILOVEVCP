@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import {
   MapPin,
   ChevronDown,
@@ -6,10 +6,10 @@ import {
   Check,
   Navigation,
   Compass,
-  ShieldAlert,
   Sparkles,
   Loader2,
-  X
+  X,
+  AlertCircle
 } from 'lucide-react';
 import { localidadesMock } from '../../data/mocks/localidades';
 import { detectLocalityByCoords } from '../../utils/geoLocation';
@@ -17,16 +17,17 @@ import { detectLocalityByCoords } from '../../utils/geoLocation';
 export default function ZoneSelector({
   onSelectZone,
   initialZone = 'carlos-paz',
+  initialCoords = null,
   localities = localidadesMock
 }) {
   const [selectedZoneId, setSelectedZoneId] = useState(initialZone);
   const [dropdownOpen, setDropdownOpen] = useState(false);
 
-  // Estados de Módulo 1: Solicitud de GPS, Detección por Coordenadas y Fallback Manual
-  const [showGpsModal, setShowGpsModal] = useState(true);
+  // Estados de Módulo 1: Permiso GPS real, detección por coordenadas y fallback manual
+  const [showGpsModal, setShowGpsModal] = useState(false);
   const [isLocating, setIsLocating] = useState(false);
-  const [gpsStatus, setGpsStatus] = useState('prompt'); // 'prompt' | 'detected' | 'manual_fallback'
-  const [userCoords, setUserCoords] = useState(null);
+  const [gpsStatus, setGpsStatus] = useState('checking'); // 'checking' | 'prompt' | 'detected' | 'out_of_range' | 'manual_fallback'
+  const [userCoords, setUserCoords] = useState(initialCoords);
   const [gpsMessage, setGpsMessage] = useState(null);
 
   const activeZones = useMemo(() => {
@@ -45,38 +46,56 @@ export default function ZoneSelector({
     activeZones[0] ||
     localidadesMock[0];
 
-  // Procesa un par de coordenadas (reales del navegador o simuladas) y detecta la ciudad
-  const applyCoordinatesDetection = (lat, lng, sourceLabel = 'GPS del dispositivo') => {
-    const { detectedZone } = detectLocalityByCoords(lat, lng, localities);
-    setUserCoords({ lat, lng });
-
-    if (detectedZone) {
-      setSelectedZoneId(detectedZone.id);
-      setGpsStatus('detected');
-      const distText =
-        detectedZone.distanciaCalculadaKm <= 1
-          ? 'en el centro de la zona'
-          : `a ${detectedZone.distanciaCalculadaKm} km (radio ${detectedZone.radioKm || 15} km)`;
-      setGpsMessage(
-        `Ubicación detectada por ${sourceLabel}: ${detectedZone.nombre} (${distText})`
-      );
+  // Si las localidades cambian en tiempo real (desde Admin) y la seleccionada se pausó, reasignar a la primera activa
+  useEffect(() => {
+    if (activeZones.length > 0 && !activeZones.some((z) => z.id === selectedZoneId)) {
+      setSelectedZoneId(activeZones[0].id);
     }
-    setIsLocating(false);
-    setShowGpsModal(false);
-  };
+  }, [activeZones, selectedZoneId]);
 
-  // Solicita permiso real al navegador (Geolocation API) con fallback elegante
-  const handleRequestBrowserGps = () => {
+  // Procesa las coordenadas reales del GPS y determina si está dentro o fuera del radio
+  const applyCoordinatesDetection = useCallback(
+    (lat, lng) => {
+      const { detectedZone } = detectLocalityByCoords(lat, lng, localities);
+      setUserCoords({ lat, lng });
+
+      if (detectedZone) {
+        setSelectedZoneId(detectedZone.id);
+        if (detectedZone.insideRadius) {
+          setGpsStatus('detected');
+          const distText =
+            detectedZone.distanciaCalculadaKm <= 1
+              ? 'estás en el centro de la ciudad'
+              : `a ${detectedZone.distanciaCalculadaKm} km del centro (radio ${
+                  detectedZone.radioKm || 15
+                } km)`;
+          setGpsMessage(`¡Estás en ${detectedZone.nombre}! (${distText})`);
+        } else {
+          setGpsStatus('out_of_range');
+          setGpsMessage(
+            `Tu GPS está fuera de cobertura actual (a ${detectedZone.distanciaCalculadaKm} km de ${detectedZone.nombre}). Te sugerimos la zona más cercana o podés elegir otra manualmente.`
+          );
+        }
+      }
+      setIsLocating(false);
+      setShowGpsModal(false);
+    },
+    [localities]
+  );
+
+  // Solicita lectura real al GPS del dispositivo (Geolocation API)
+  const handleRequestBrowserGps = useCallback(() => {
     setIsLocating(true);
     setGpsMessage(null);
 
-    if (!navigator.geolocation) {
-      // Si el navegador no soporta Geolocation, pasamos al selector manual
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
       setIsLocating(false);
       setGpsStatus('manual_fallback');
       setShowGpsModal(false);
       setDropdownOpen(true);
-      setGpsMessage('Tu navegador no soporta GPS. Seleccioná tu localidad manualmente.');
+      setGpsMessage(
+        'Tu navegador no soporta geolocalización. Elegí tu localidad manualmente.'
+      );
       return;
     }
 
@@ -84,35 +103,99 @@ export default function ZoneSelector({
       (position) => {
         applyCoordinatesDetection(
           position.coords.latitude,
-          position.coords.longitude,
-          'GPS'
+          position.coords.longitude
         );
       },
-      () => {
-        // Si el usuario rechaza el permiso nativo del navegador -> Fallback Manual (Módulo 1)
+      (error) => {
         setIsLocating(false);
         setGpsStatus('manual_fallback');
         setShowGpsModal(false);
         setDropdownOpen(true);
-        setGpsMessage(
-          'Permiso de GPS denegado. Podés elegir tu localidad manualmente en el desplegable.'
-        );
+
+        if (error?.code === 1) {
+          setGpsMessage(
+            'Permiso de GPS denegado. Elegí tu localidad manualmente o habilitalo desde el ícono de candado del navegador.'
+          );
+        } else if (error?.code === 3) {
+          setGpsMessage(
+            'No pudimos obtener señal GPS a tiempo. Podés reintentar o elegir tu localidad manualmente.'
+          );
+        } else {
+          setGpsMessage(
+            'No se pudo detectar tu ubicación automáticamente. Elegí tu localidad manualmente.'
+          );
+        }
       },
-      { enableHighAccuracy: true, timeout: 6000, maximumAge: 0 }
+      { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 }
     );
-  };
+  }, [applyCoordinatesDetection]);
+
+  // Al entrar a Zonas: verifica si el GPS ya estaba permitido para detectar en silencio y en tiempo real
+  useEffect(() => {
+    let isMounted = true;
+
+    const checkGpsPermission = async () => {
+      if (typeof navigator === 'undefined' || !navigator.geolocation) {
+        if (!isMounted) return;
+        setGpsStatus('manual_fallback');
+        setShowGpsModal(false);
+        setDropdownOpen(true);
+        setGpsMessage('Tu dispositivo no dispone de GPS. Elegí tu localidad manualmente.');
+        return;
+      }
+
+      try {
+        if (navigator.permissions && navigator.permissions.query) {
+          const permissionStatus = await navigator.permissions.query({
+            name: 'geolocation'
+          });
+
+          if (!isMounted) return;
+
+          if (permissionStatus.state === 'granted') {
+            // El usuario YA activó el GPS antes -> detectamos automáticamente sin molestar con el modal
+            setShowGpsModal(false);
+            handleRequestBrowserGps();
+            return;
+          }
+
+          if (permissionStatus.state === 'denied') {
+            setShowGpsModal(false);
+            setGpsStatus('manual_fallback');
+            setDropdownOpen(true);
+            setGpsMessage(
+              'El GPS está bloqueado en tu navegador. Elegí tu localidad manualmente o activalo desde el candado de la barra de direcciones.'
+            );
+            return;
+          }
+        }
+      } catch {
+        // Safari iOS u otros navegadores sin Permissions API -> mostramos el modal limpio
+      }
+
+      if (!isMounted) return;
+      setGpsStatus('prompt');
+      setShowGpsModal(true);
+    };
+
+    checkGpsPermission();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [handleRequestBrowserGps]);
 
   // Rechazo voluntario del modal GPS -> Activa Fallback Manual
   const handleDeclineGps = () => {
     setGpsStatus('manual_fallback');
     setShowGpsModal(false);
     setDropdownOpen(true);
-    setGpsMessage('Modo manual activo: elegí tu ciudad en el selector desplegable.');
+    setGpsMessage('Modo manual activo: elegí tu ciudad en el desplegable.');
   };
 
   const handleConfirm = () => {
     if (onSelectZone) {
-      onSelectZone(selectedZone);
+      onSelectZone(selectedZone, userCoords);
     }
   };
 
@@ -123,38 +206,59 @@ export default function ZoneSelector({
 
       {/* Contenido Superior */}
       <div className="relative z-10">
-        {/* Header de Marca + Botón para Reabrir GPS */}
+        {/* Header de Marca + Botón para Re-detectar GPS */}
         <header className="flex items-center justify-between pt-4 pb-5">
           <div>
             <h1 className="font-serif text-2xl tracking-wider text-transparent bg-clip-text bg-gradient-to-r from-[#F5D77F] via-[#D4AF37] to-[#AA7C26] font-bold leading-none">
               I LOVE
             </h1>
             <span className="text-[11px] tracking-wide text-[#C9A66B]/90 font-medium lowercase block mt-1">
-              segmentación geográfica
+              selector de localidad
             </span>
           </div>
 
           <button
             type="button"
-            onClick={() => setShowGpsModal(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#141418] border border-gold-border/60 hover:border-[#D4AF37] text-[11px] font-semibold text-[#F5D77F] transition-all cursor-pointer shadow-sm"
+            disabled={isLocating}
+            onClick={handleRequestBrowserGps}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#141418] border border-gold-border/60 hover:border-[#D4AF37] text-[11px] font-semibold text-[#F5D77F] transition-all cursor-pointer shadow-sm disabled:opacity-60"
           >
-            <Navigation className="w-3.5 h-3.5 text-[#E5C07B]" />
-            <span>Detectar GPS</span>
+            {isLocating ? (
+              <>
+                <Loader2 className="w-3.5 h-3.5 text-[#E5C07B] animate-spin" />
+                <span>Ubicando...</span>
+              </>
+            ) : (
+              <>
+                <Navigation className="w-3.5 h-3.5 text-[#E5C07B]" />
+                <span>Detectar GPS</span>
+              </>
+            )}
           </button>
         </header>
 
-        {/* Píldora de Estado GPS / Fallback Manual */}
-        {gpsMessage && (
+        {/* Píldora de Estado GPS / Fuera de Rango / Fallback Manual */}
+        {isLocating && !showGpsModal && (
+          <div className="mb-3.5 px-3.5 py-2.5 rounded-2xl border bg-[#161510] border-[#D4AF37]/40 text-[#F5D77F] text-xs flex items-center gap-2.5 animate-fadeIn">
+            <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+            <span>Detectando tu ubicación GPS en tiempo real...</span>
+          </div>
+        )}
+
+        {gpsMessage && !isLocating && (
           <div
             className={`mb-3.5 px-3.5 py-2.5 rounded-2xl border text-xs flex items-start gap-2.5 animate-fadeIn ${
               gpsStatus === 'detected'
                 ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                : gpsStatus === 'out_of_range'
+                ? 'bg-amber-500/10 border-amber-500/30 text-amber-200'
                 : 'bg-[#1C1912] border-[#D4AF37]/40 text-[#E5C07B]'
             }`}
           >
             {gpsStatus === 'detected' ? (
               <Navigation className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+            ) : gpsStatus === 'out_of_range' ? (
+              <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
             ) : (
               <Compass className="w-4 h-4 text-[#E5C07B] shrink-0 mt-0.5" />
             )}
@@ -162,7 +266,9 @@ export default function ZoneSelector({
               <span className="font-semibold block">
                 {gpsStatus === 'detected'
                   ? 'Localidad detectada automáticamente'
-                  : 'Selector manual de zona (Fallback)'}
+                  : gpsStatus === 'out_of_range'
+                  ? 'GPS activo • Fuera del radio local'
+                  : 'Selector manual de zona'}
               </span>
               <span className="text-[11px] opacity-90">{gpsMessage}</span>
             </div>
@@ -180,11 +286,13 @@ export default function ZoneSelector({
               <MapPin className="w-6 h-6 text-[#E5C07B] fill-[#E5C07B]/20 shrink-0" />
               <div className="text-left truncate">
                 <span className="font-semibold text-base text-[#F5F5F7] block truncate">
-                  Estás en {selectedZone.nombre}
+                  {gpsStatus === 'detected'
+                    ? `Estás en ${selectedZone.nombre}`
+                    : `Explorar ${selectedZone.nombre}`}
                 </span>
                 <span className="text-[11px] text-[#E5C07B] block">
                   {gpsStatus === 'detected'
-                    ? `📍 Coordenadas sincronizadas • Radio ${selectedZone.radioKm || 15} km`
+                    ? `📍 GPS en tiempo real • Radio ${selectedZone.radioKm || 15} km`
                     : 'Tocá para cambiar de ciudad manualmente'}
                 </span>
               </div>
@@ -236,7 +344,8 @@ export default function ZoneSelector({
             Zonas disponibles ({activeZones.length})
           </h2>
           {userCoords && (
-            <span className="text-[10px] font-mono text-gray-400">
+            <span className="text-[10px] font-mono text-emerald-400 flex items-center gap-1">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
               GPS: {userCoords.lat.toFixed(3)}, {userCoords.lng.toFixed(3)}
             </span>
           )}
@@ -251,9 +360,7 @@ export default function ZoneSelector({
                 ? zona.distanciaCalculadaKm <= 1
                   ? 'Tu ubicación actual (GPS)'
                   : `${zona.distanciaCalculadaKm} km de tu GPS`
-                : zona.distanciaKm === 0
-                ? 'Tu ubicación actual'
-                : `${zona.distanciaKm} km`;
+                : zona.provincia || 'Destino activo';
 
             return (
               <button
@@ -321,7 +428,7 @@ export default function ZoneSelector({
       </div>
 
       {/* =====================================================================
-          MODAL AUTOMÁTICO DE SOLICITUD DE GPS AL INGRESO (MÓDULO 1 DEL PLAN)
+          MODAL DE SOLICITUD DE GPS AL INGRESO (PRODUCCIÓN SIN SIMULADORES)
          ===================================================================== */}
       {showGpsModal && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-5 animate-fadeIn">
@@ -343,17 +450,17 @@ export default function ZoneSelector({
             <div className="text-center space-y-1.5">
               <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#D4AF37]/15 border border-[#D4AF37]/30 text-[#F5D77F] text-[10px] font-bold uppercase tracking-widest">
                 <Sparkles className="w-3 h-3" />
-                UBICACIÓN INTELIGENTE
+                UBICACIÓN EN TIEMPO REAL
               </span>
               <h3 className="font-serif text-xl font-bold text-white">
                 ¿Activamos tu ubicación GPS?
               </h3>
               <p className="text-xs text-gray-300 leading-relaxed">
-                Detectamos automáticamente en qué localidad estás para mostrarte los comercios, cupones QR y eventos más cercanos a vos.
+                Detectamos automáticamente en qué localidad estás para mostrarte los comercios, cupones QR y eventos más cercanos a tu posición.
               </p>
             </div>
 
-            {/* Botón Principal: Solicitar GPS real al navegador */}
+            {/* Botones Reales de Producción */}
             <div className="space-y-2.5 pt-1">
               <button
                 type="button"
@@ -374,34 +481,6 @@ export default function ZoneSelector({
                 )}
               </button>
 
-              {/* Simulador Rápido de Coordenadas (Ideal para probar desde PC en distintas ciudades) */}
-              <div className="p-3 rounded-2xl bg-[#0B0B0E]/80 border border-white/10 space-y-2">
-                <span className="text-[10px] text-[#E5C07B] font-semibold uppercase tracking-wider block text-center">
-                  Simular lectura de coordenadas GPS en:
-                </span>
-                <div className="flex flex-wrap justify-center gap-1.5">
-                  {localities
-                    .filter((l) => l.activa !== false)
-                    .map((loc) => (
-                      <button
-                        key={`sim-${loc.id}`}
-                        type="button"
-                        onClick={() =>
-                          applyCoordinatesDetection(
-                            Number(loc.latCentro),
-                            Number(loc.lngCentro),
-                            'GPS Simulado'
-                          )
-                        }
-                        className="px-2.5 py-1 rounded-xl bg-[#141418] border border-white/10 hover:border-[#D4AF37] text-[10px] font-semibold text-gray-200 hover:text-[#F5D77F] transition-all cursor-pointer"
-                      >
-                        📍 {loc.nombre}
-                      </button>
-                    ))}
-                </div>
-              </div>
-
-              {/* Botón Fallback Manual (Si el usuario rechaza el GPS) */}
               <button
                 type="button"
                 onClick={handleDeclineGps}

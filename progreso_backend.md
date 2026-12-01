@@ -59,8 +59,8 @@
 
 ---
 
-### ✅ Etapa 7: Integración de Google Maps API Real (Con Fallback Seguro)
-- [x] **Paso 7.1:** Integración de `VITE_GOOGLE_MAPS_API_KEY` en `src/services/googleMapsService.js` y `src/pages/tourist/MapView.jsx` con el estilo personalizado *Dark Luxury & Gold* (`googleMapsDarkGoldTheme`) y detector `window.gm_authFailure` que mantiene el radar satelital de respaldo si la cuota de Google Cloud no está habilitada.
+### ✅ Etapa 7: Mapa Interactivo Real Sin Tarjeta (Leaflet + Dark Luxury & Gold + Satélite)
+- [x] **Paso 7.1:** Reemplazo del mapa simulado por un mapa real 100% gratuito sin necesidad de tarjeta de crédito ni API Key de pago usando **Leaflet** + **CartoDB Dark Matter** (con filtro CSS *Dark Luxury & Gold* en `src/index.css`), capa **Satélite real (Esri World Imagery)** intercambiable, pines 3D dorados en coordenadas GPS reales, radar de distancia (`500m`/`1km`/`2km`/`5km`), trazado de rutas reales por calle vía **OSRM** con fallback directo, recentrado GPS real y apertura gratuita de navegación giro a giro en Google Maps.
 
 ---
 
@@ -93,6 +93,16 @@
   - Ampliado `src/services/authService.js` y `src/pages/tourist/AuthLogin.jsx` con ingreso inmediato en registro, recuperación de contraseña (`¿Olvidaste tu contraseña?` + pantalla de nueva clave tras `PASSWORD_RECOVERY`), Google OAuth y traducción de errores al español.
   - Reemplazado el bloque "Modo Demostración (Roles)" en `ProfileView.jsx` por accesos reales según el rol en Supabase (`admin`, `merchant`, `tourist`) y promoción automática a `rol = 'merchant'` al aprobar un comercio en `databaseService.js`.
   - Agregada persistencia real de sesión (`isCheckingSession`), guardado de localidad preferida en `profiles` y actualización real de contraseña/teléfono desde `SecurityModal`.
+  - Creada migración `004_fix_google_oauth_profile_trigger.sql` (captura de nombre y apellido reales desde Google OAuth) y limpieza integral de estado en memoria al cerrar sesión (`handleLogout`).
+  - Producción de **Zonas y GPS en Tiempo Real**: detección silenciosa automática si el permiso GPS ya está otorgado (`navigator.permissions`), eliminación del bloque simulador de pruebas en `ZoneSelector.jsx`, manejo claro de ubicaciones fuera de radio, guardado de `ultima_lat` / `ultima_lng` en `profiles`, cálculo dinámico de distancias reales en todos los comercios (`enrichBusinessesWithRealDistance`) y suscripción WebSocket en vivo a `public.localidades` (`005_enable_realtime_localidades.sql`).
+  - Producción de **Home, Guardia de Sesión Estricta y Seguimiento Real**: bloqueo absoluto de acceso a Home y vistas internas sin sesión activa (`showAuth || !isAuthenticated`, con soporte de Deep Links diferidos tras el login), lectura real de `public.categorias` con ID `'nocturno'` unificado, función RPC `increment_business_metric` para trackear `vistas_perfil`, `clics_ruta_mapa` y `clics_whatsapp`, y suscripción WebSocket Realtime a `comercios`, `promociones`, `eventos_municipales` y `categorias` (`006_home_realtime_y_metricas_rpc.sql`).
+  - Producción de **Ficha del Comercio (`BusinessDetail.jsx`)**: reseñas exclusivas por local con estado vacío limpio, renderizado de **todas** las promociones QR activas del local, persistencia de likes (`👍`) vía RPC `toggle_review_like` y Realtime para `public.resenas` (`007_ficha_resenas_likes_y_realtime.sql`).
+  - Producción de **Mapa Real Sin Tarjeta (`MapView.jsx` + `src/index.css`)**: instalación de `leaflet` con capa base CartoDB Dark Matter estilizada a *Dark Luxury & Gold* + toggle Satélite real (Esri World Imagery), pines dorados 3D por categoría con escape anti-XSS (`escapeHtml`), baliza GPS azul real, círculo de radar dinámico (`500m`/`1km`/`2km`/`5km`), rutas peatonales reales por calles vía OSRM (con línea dorada directa de respaldo), botón de recentrado GPS en vivo, tracking de métricas `clics_ruta_mapa` y botón gratuito externo hacia Google Maps.
+  - Producción de **Cupones QR Blindados y Sincronización Total de Métricas (`008_cupones_qr_seguridad_y_realtime.sql`, `couponQrPayload.js`, `ActiveCouponModal.jsx`, `CouponsView.jsx`, `metricsHelpers.js`, `MerchantMetricsView.jsx`, `AdminMetricsView.jsx`)**:
+    - RPC `redeem_coupon_qr` blindado en servidor (solo dueño del comercio o Admin pueden validar), separando `turista_id` real del QR vs `validado_por_id` del mostrador, más trigger automático `guardados_count` en `comercios` y Realtime en `cupones_canjes`.
+    - Eliminado el botón demo de auto-canje en `ActiveCouponModal`, agregado QR personalizado con identidad del turista y confirmación automática en vivo por WebSocket al validar en mostrador.
+    - Separación real de `misCanjesCount` (turista) vs `vecesUsadoGlobal` (comercio/admin), historial ordenado cronológicamente y métricas 100% reales por período (`Hoy / Semana / Mes / Total`), gráfico semanal `Lun–Dom`, franjas horarias pico y KPI `Locales Guardados`.
+  - Eliminada definitivamente la barra superior `Demo Flujo` de escritorio en `src/App.jsx`, cerrando el último atajo de demostración y dejando la navegación 100% gobernada por la sesión y el rol real en Supabase.
 
 ---
 

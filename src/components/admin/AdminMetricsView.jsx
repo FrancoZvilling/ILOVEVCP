@@ -1,32 +1,26 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
-  BarChart3,
   QrCode,
   Store,
-  Users,
-  MapPin,
   Search,
   X,
   TrendingUp,
   Eye,
   Navigation,
-  MessageCircle,
   Tag,
   ChevronRight,
-  CheckCircle2,
   Clock,
   Copy,
   Check,
-  Award,
-  Inbox
+  Award
 } from 'lucide-react';
+import { filterRedemptionsByPeriod } from '../../utils/metricsHelpers';
 
 export default function AdminMetricsView({
   businesses = [],
   pendingBusinesses = [],
   coupons = [],
   localities = [],
-  events = [],
   onGoToModeration
 }) {
   const [period, setPeriod] = useState('month'); // 'today' | 'week' | 'month' | 'all'
@@ -38,58 +32,94 @@ export default function AdminMetricsView({
   const periodLabels = {
     today: 'Hoy',
     week: 'Últimos 7 días',
-    month: 'Este mes',
+    month: 'Últimos 30 días',
     all: 'Histórico total'
   };
 
-  // Cálculo 100% real de métricas por cada comercio específico (sin datos hardcodeados)
-  const enrichedBusinesses = businesses.map((biz) => {
-    const storeCoupons = coupons.filter((c) => c.comercioId === biz.id);
-    const liveCouponsUsed = storeCoupons.reduce((acc, c) => acc + Number(c.vecesUsado || 0), 0);
+  // Cálculo 100% real de métricas por cada comercio específico filtrado por período real
+  const enrichedBusinesses = useMemo(() => {
+    return businesses
+      .map((biz) => {
+        const storeCoupons = coupons.filter((c) => c.comercioId === biz.id);
 
-    const totalCanjesStore = liveCouponsUsed;
-    const vistas = Number(biz.vistasPerfil || 0);
-    const comoLlegar = Number(biz.clicsRutaMapa || 0);
-    const whatsapp = Number(biz.clicsWhatsapp || 0);
-    const guardados = Number(biz.guardadosCount || 0);
-    const conversionPct =
-      vistas > 0 ? Math.min(100, (totalCanjesStore / vistas) * 100).toFixed(1) : '0.0';
+        // Todos los canjes reales del comercio
+        const allStoreLogs = storeCoupons.flatMap((c) =>
+          (c.historialCanjes || []).map((h) => ({
+            ...h,
+            cliente: h.turista || 'Turista Verificado',
+            descuento: h.descuento || c.descuento,
+            titulo: c.titulo,
+            codigo: c.codigo,
+            promocionId: c.id
+          }))
+        );
 
-    // Historial real de canjes de este comercio
-    const liveHistory = storeCoupons.flatMap((c) =>
-      (c.historialCanjes || []).map((h) => ({
-        ...h,
-        cliente: h.turista || 'Turista Verificado',
-        descuento: c.descuento,
-        titulo: c.titulo,
-        codigo: c.codigo,
-        isLive: true
-      }))
-    );
+        const filteredLogs = filterRedemptionsByPeriod(allStoreLogs, period);
+        const allTimeCounterSum = storeCoupons.reduce(
+          (acc, c) => acc + Number(c.vecesUsadoGlobal ?? c.vecesUsado ?? 0),
+          0
+        );
+        const allTimeCanjesStore = Math.max(allStoreLogs.length, allTimeCounterSum);
+        const totalCanjesStore =
+          period === 'all' ? allTimeCanjesStore : filteredLogs.length;
 
-    return {
-      ...biz,
-      storeCoupons,
-      liveCouponsUsed,
-      totalCanjesStore,
-      vistas,
-      comoLlegar,
-      whatsapp,
-      guardados,
-      conversionPct,
-      auditHistory: liveHistory
-    };
-  }).sort((a, b) => b.totalCanjesStore - a.totalCanjesStore);
+        // Desglose por cupón dentro del período seleccionado
+        const couponsWithPeriodCount = storeCoupons.map((c) => {
+          const promoFilteredLogs = filteredLogs.filter((l) => l.promocionId === c.id);
+          const periodUses =
+            period === 'all'
+              ? Math.max(
+                  promoFilteredLogs.length,
+                  Number(c.vecesUsadoGlobal ?? c.vecesUsado ?? 0)
+                )
+              : promoFilteredLogs.length;
+          return {
+            ...c,
+            periodUses
+          };
+        });
+
+        const vistas = Number(biz.vistasPerfil || 0);
+        const comoLlegar = Number(biz.clicsRutaMapa || 0);
+        const whatsapp = Number(biz.clicsWhatsapp || 0);
+        const guardados = Number(biz.guardadosCount || 0);
+        const conversionPct =
+          vistas > 0
+            ? Math.min(100, (totalCanjesStore / vistas) * 100).toFixed(1)
+            : '0.0';
+
+        return {
+          ...biz,
+          storeCoupons: couponsWithPeriodCount,
+          allTimeCanjesStore,
+          totalCanjesStore,
+          vistas,
+          comoLlegar,
+          whatsapp,
+          guardados,
+          conversionPct,
+          auditHistory: filteredLogs
+        };
+      })
+      .sort((a, b) => b.totalCanjesStore - a.totalCanjesStore);
+  }, [businesses, coupons, period]);
 
   // Totales globales de toda la red
-  const globalTotalCanjes = enrichedBusinesses.reduce((acc, b) => acc + b.totalCanjesStore, 0);
+  const globalTotalCanjes = enrichedBusinesses.reduce(
+    (acc, b) => acc + b.totalCanjesStore,
+    0
+  );
   const globalTotalVistas = enrichedBusinesses.reduce((acc, b) => acc + b.vistas, 0);
-  const globalTotalRutas = enrichedBusinesses.reduce((acc, b) => acc + b.comoLlegar, 0);
+  const globalTotalRutas = enrichedBusinesses.reduce(
+    (acc, b) => acc + b.comoLlegar,
+    0
+  );
   const activeLocalitiesCount = localities.filter((l) => l.activa !== false).length;
 
   // Filtrado del listado de seguimiento por comercio
   const filteredStores = enrichedBusinesses.filter((biz) => {
-    const matchesCat = selectedCategory === 'all' || biz.categoriaId === selectedCategory;
+    const matchesCat =
+      selectedCategory === 'all' || biz.categoriaId === selectedCategory;
     const q = searchQuery.trim().toLowerCase();
     const matchesQuery =
       !q ||
@@ -101,11 +131,12 @@ export default function AdminMetricsView({
 
   // Comercio actualmente inspeccionado en el Drill-Down (actualizado en vivo)
   const activeInspected = inspectedBusiness
-    ? enrichedBusinesses.find((b) => b.id === inspectedBusiness.id) || inspectedBusiness
+    ? enrichedBusinesses.find((b) => b.id === inspectedBusiness.id) ||
+      inspectedBusiness
     : null;
 
   const handleCopyCommercialReport = (biz) => {
-    const reportText = `📊 Reporte I LOVE CARLOS PAZ - ${biz.nombre} (${periodLabels[period]}):\n• Cupones QR Canjeados: ${biz.totalCanjesStore}\n• Vistas de Ficha: ${biz.vistas}\n• Derivaciones a Maps: ${biz.comoLlegar}\n• Consultas WhatsApp: ${biz.whatsapp}`;
+    const reportText = `📊 Reporte I LOVE CARLOS PAZ - ${biz.nombre} (${periodLabels[period]}):\n• Cupones QR Canjeados: ${biz.totalCanjesStore} (Histórico total: ${biz.allTimeCanjesStore})\n• Vistas de Ficha: ${biz.vistas}\n• Derivaciones a Maps: ${biz.comoLlegar}\n• Consultas WhatsApp: ${biz.whatsapp}\n• Turistas que lo guardaron en Favoritos: ${biz.guardados}`;
     navigator.clipboard?.writeText(reportText);
     setCopiedReport(true);
     setTimeout(() => setCopiedReport(false), 2500);
@@ -132,6 +163,32 @@ export default function AdminMetricsView({
             </span>
           </div>
 
+          {/* Selector de Período también visible dentro del Drill-Down */}
+          <div className="grid grid-cols-4 p-1 rounded-2xl bg-[#141418] border border-white/10 shadow-inner">
+            {[
+              { id: 'today', label: 'Hoy' },
+              { id: 'week', label: '7 Días' },
+              { id: 'month', label: 'Mes' },
+              { id: 'all', label: 'Total' }
+            ].map((item) => {
+              const isActive = period === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setPeriod(item.id)}
+                  className={`py-2 px-1 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
+                    isActive
+                      ? 'bg-gradient-to-r from-[#F5D77F] via-[#D4AF37] to-[#B8860B] text-[#0B0B0E] shadow-sm'
+                      : 'text-gray-400 hover:text-white'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              );
+            })}
+          </div>
+
           {/* Cabecera del Local Auditado */}
           <div className="bg-gradient-to-br from-[#1C1A14] via-[#141418] to-[#121216] border border-gold-border/60 rounded-3xl p-4 sm:p-5 space-y-4 shadow-xl">
             <div className="flex items-center gap-3.5">
@@ -143,7 +200,7 @@ export default function AdminMetricsView({
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-1.5 flex-wrap">
                   <span className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-[9px] font-bold uppercase">
-                    ACTIVO
+                    {activeInspected.estado === 'pausado' ? 'PAUSADO' : 'ACTIVO'}
                   </span>
                   {activeInspected.esPremium && (
                     <span className="px-2 py-0.5 rounded bg-[#D4AF37] text-[#0B0B0E] text-[9px] font-black uppercase">
@@ -175,30 +232,36 @@ export default function AdminMetricsView({
                   {activeInspected.totalCanjesStore}
                 </span>
                 <span className="block text-[9px] text-emerald-400 font-bold mt-0.5">
-                  {activeInspected.liveCouponsUsed} en sesión actual
+                  {activeInspected.allTimeCanjesStore} históricos
                 </span>
               </div>
             </div>
 
-            {/* Sub-KPIs de Tracción del Local */}
-            <div className="grid grid-cols-3 gap-2 text-center">
-              <div className="p-2.5 rounded-2xl bg-[#0B0B0E]/70 border border-white/5">
+            {/* Sub-KPIs de Tracción del Local (incluyendo Favoritos reales) */}
+            <div className="grid grid-cols-4 gap-1.5 text-center">
+              <div className="p-2 rounded-2xl bg-[#0B0B0E]/70 border border-white/5">
                 <div className="font-bold text-sm text-white">
                   {activeInspected.vistas.toLocaleString('es-AR')}
                 </div>
-                <div className="text-[9px] text-gray-400 mt-0.5">Vistas Ficha</div>
+                <div className="text-[9px] text-gray-400 mt-0.5">Vistas</div>
               </div>
-              <div className="p-2.5 rounded-2xl bg-[#0B0B0E]/70 border border-white/5">
+              <div className="p-2 rounded-2xl bg-[#0B0B0E]/70 border border-white/5">
                 <div className="font-bold text-sm text-[#E5C07B]">
                   {activeInspected.comoLlegar}
                 </div>
-                <div className="text-[9px] text-gray-400 mt-0.5">Rutas Maps</div>
+                <div className="text-[9px] text-gray-400 mt-0.5">Maps</div>
               </div>
-              <div className="p-2.5 rounded-2xl bg-[#0B0B0E]/70 border border-white/5">
+              <div className="p-2 rounded-2xl bg-[#0B0B0E]/70 border border-white/5">
                 <div className="font-bold text-sm text-emerald-400">
                   {activeInspected.whatsapp}
                 </div>
-                <div className="text-[9px] text-gray-400 mt-0.5">Clics WhatsApp</div>
+                <div className="text-[9px] text-gray-400 mt-0.5">WhatsApp</div>
+              </div>
+              <div className="p-2 rounded-2xl bg-[#0B0B0E]/70 border border-white/5">
+                <div className="font-bold text-sm text-rose-400">
+                  {activeInspected.guardados}
+                </div>
+                <div className="text-[9px] text-gray-400 mt-0.5">Favoritos</div>
               </div>
             </div>
 
@@ -226,7 +289,9 @@ export default function AdminMetricsView({
           <div className="bg-[#141418] border border-white/5 rounded-3xl p-4 space-y-3 shadow-lg">
             <h3 className="text-xs uppercase tracking-wider text-[#C9A66B] font-bold flex items-center gap-1.5 pb-2 border-b border-white/5">
               <Tag className="w-3.5 h-3.5 text-[#E5C07B]" />
-              <span>Desglose por Cupón del Local ({activeInspected.storeCoupons.length})</span>
+              <span>
+                Desglose por Cupón del Local ({activeInspected.storeCoupons.length})
+              </span>
             </h3>
 
             {activeInspected.storeCoupons.length === 0 ? (
@@ -237,11 +302,6 @@ export default function AdminMetricsView({
               <div className="space-y-2.5">
                 {activeInspected.storeCoupons.map((c) => {
                   const isActive = c.activa !== false;
-                  // Distribución proporcional o canjes reales del cupón
-                  const couponUses =
-                    activeInspected.storeCoupons.length === 1
-                      ? activeInspected.totalCanjesStore
-                      : (c.vecesUsado || 0);
                   return (
                     <div
                       key={c.id}
@@ -252,9 +312,13 @@ export default function AdminMetricsView({
                           <span className="px-1.5 py-0.5 rounded bg-[#D4AF37] text-[#0B0B0E] text-[9px] font-black">
                             {c.descuento}
                           </span>
-                          <span className={`text-[9px] font-bold px-1.5 py-0.2 rounded ${
-                            isActive ? 'text-emerald-400 bg-emerald-500/10' : 'text-gray-500 bg-white/5'
-                          }`}>
+                          <span
+                            className={`text-[9px] font-bold px-1.5 py-0.2 rounded ${
+                              isActive
+                                ? 'text-emerald-400 bg-emerald-500/10'
+                                : 'text-gray-500 bg-white/5'
+                            }`}
+                          >
                             {isActive ? 'ACTIVA' : 'PAUSADA'}
                           </span>
                           <span className="font-mono text-[10px] text-gray-500">
@@ -268,10 +332,10 @@ export default function AdminMetricsView({
 
                       <div className="text-right shrink-0">
                         <span className="text-base font-black text-[#F5D77F]">
-                          {couponUses}
+                          {c.periodUses}
                         </span>
                         <span className="block text-[9px] text-gray-400">
-                          usos
+                          {c.periodUses === 1 ? 'uso' : 'usos'}
                         </span>
                       </div>
                     </div>
@@ -289,13 +353,14 @@ export default function AdminMetricsView({
                 <span>Últimos Clientes Verificados</span>
               </h3>
               <span className="text-[10px] text-gray-400">
-                {activeInspected.auditHistory.length} registros
+                {activeInspected.auditHistory.length}{' '}
+                {activeInspected.auditHistory.length === 1 ? 'registro' : 'registros'}
               </span>
             </div>
 
             {activeInspected.auditHistory.length === 0 ? (
               <p className="text-xs text-gray-500 text-center py-3">
-                Sin canjes registrados todavía para este local.
+                Sin canjes registrados para este local en el período seleccionado.
               </p>
             ) : (
               <div className="space-y-2">
@@ -334,7 +399,7 @@ export default function AdminMetricsView({
             VISTA GENERAL: MÉTRICAS GLOBALES Y RANKING POR COMERCIO
            ======================================================== */
         <>
-          {/* 1. Selector de Período Temporal */}
+          {/* 1. Selector de Período Temporal (100% Real) */}
           <div className="grid grid-cols-4 p-1 rounded-2xl bg-[#141418] border border-white/10 shadow-inner">
             {[
               { id: 'today', label: 'Hoy' },
@@ -381,14 +446,18 @@ export default function AdminMetricsView({
                   Cupones Usados (Red)
                 </p>
                 <p className="text-[9px] text-gray-400">
-                  Suma de todos los locales
+                  {periodLabels[period]}
                 </p>
               </div>
             </div>
 
             {/* KPI 2: Comercios Activos y Pendientes */}
             <div
-              onClick={() => pendingBusinesses.length > 0 && onGoToModeration && onGoToModeration()}
+              onClick={() =>
+                pendingBusinesses.length > 0 &&
+                onGoToModeration &&
+                onGoToModeration()
+              }
               className="bg-[#141418] border border-white/5 hover:border-gold-border/50 rounded-3xl p-4 space-y-2 shadow-lg cursor-pointer transition-all"
             >
               <div className="flex items-center justify-between">
@@ -409,7 +478,8 @@ export default function AdminMetricsView({
                   Locales Activos
                 </p>
                 <p className="text-[9px] text-gray-400">
-                  En {activeLocalitiesCount} {activeLocalitiesCount === 1 ? 'localidad' : 'localidades'}
+                  En {activeLocalitiesCount}{' '}
+                  {activeLocalitiesCount === 1 ? 'localidad' : 'localidades'}
                 </p>
               </div>
             </div>
@@ -421,7 +491,7 @@ export default function AdminMetricsView({
                   <Eye className="w-4 h-4" />
                 </div>
                 <span className="text-[9px] text-gray-400 font-semibold">
-                  {periodLabels[period]}
+                  Acumulado
                 </span>
               </div>
               <div>
@@ -452,7 +522,7 @@ export default function AdminMetricsView({
                   {globalTotalRutas.toLocaleString('es-AR')}
                 </div>
                 <p className="text-[11px] text-gray-200 font-semibold mt-1">
-                  Clics "Cómo llegar"
+                  Clics &quot;Cómo llegar&quot;
                 </p>
                 <p className="text-[9px] text-gray-400">
                   Clientes enviados a locales
@@ -482,7 +552,7 @@ export default function AdminMetricsView({
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Buscar local específico (Ej. Resto Lago, Las Olivas)..."
+                placeholder="Buscar local por nombre o dirección..."
                 className="w-full bg-[#141418] border border-white/10 focus:border-[#D4AF37] rounded-2xl py-2.5 pl-9 pr-9 text-xs text-white placeholder-gray-500 focus:outline-none"
               />
               {searchQuery && (
@@ -496,13 +566,15 @@ export default function AdminMetricsView({
               )}
             </div>
 
-            {/* Filtro Rápido por Rubro */}
+            {/* Filtro Rápido por los 5 Rubros Reales */}
             <div className="flex gap-1.5 overflow-x-auto pt-1 pb-1.5 scrollbar-none">
               {[
                 { id: 'all', label: 'Todos' },
                 { id: 'gastronomia', label: 'Gastronomía' },
+                { id: 'alojamiento', label: 'Alojamiento' },
                 { id: 'experiencias', label: 'Experiencias' },
-                { id: 'relax', label: 'Spa & Relax' }
+                { id: 'relax', label: 'Spa & Relax' },
+                { id: 'nocturno', label: 'Bares & Ocio' }
               ].map((cat) => {
                 const isActive = selectedCategory === cat.id;
                 return (
@@ -538,76 +610,77 @@ export default function AdminMetricsView({
                 </div>
               ) : (
                 filteredStores.map((biz, index) => (
-                <div
-                  key={biz.id}
-                  onClick={() => setInspectedBusiness(biz)}
-                  className="group bg-[#141418] border border-white/5 hover:border-gold-border/70 rounded-3xl p-4 space-y-3 shadow-lg transition-all cursor-pointer hover:shadow-gold-glow/15"
-                >
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-3 min-w-0">
-                      {/* Posición en Ranking + Foto */}
-                      <div className="relative w-12 h-12 rounded-2xl overflow-hidden shrink-0 border border-white/10 bg-[#0B0B0E]">
-                        <img
-                          src={biz.fotos?.[0]}
-                          alt={biz.nombre}
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform"
-                        />
-                        <span className="absolute top-0.5 left-0.5 w-4 h-4 rounded-md bg-black/85 text-[#F5D77F] text-[9px] font-black flex items-center justify-center border border-[#D4AF37]/40">
-                          {index + 1}
+                  <div
+                    key={biz.id}
+                    onClick={() => setInspectedBusiness(biz)}
+                    className="group bg-[#141418] border border-white/5 hover:border-gold-border/70 rounded-3xl p-4 space-y-3 shadow-lg transition-all cursor-pointer hover:shadow-gold-glow/15"
+                  >
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        {/* Posición en Ranking + Foto */}
+                        <div className="relative w-12 h-12 rounded-2xl overflow-hidden shrink-0 border border-white/10 bg-[#0B0B0E]">
+                          <img
+                            src={biz.fotos?.[0]}
+                            alt={biz.nombre}
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                          />
+                          <span className="absolute top-0.5 left-0.5 w-4 h-4 rounded-md bg-black/85 text-[#F5D77F] text-[9px] font-black flex items-center justify-center border border-[#D4AF37]/40">
+                            {index + 1}
+                          </span>
+                        </div>
+
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <h4 className="font-bold text-sm text-white truncate group-hover:text-[#F5D77F] transition-colors">
+                              {biz.nombre}
+                            </h4>
+                            {biz.esPremium && (
+                              <span className="shrink-0 text-[8px] font-black px-1.5 py-0.5 rounded bg-[#D4AF37]/20 text-[#F5D77F] border border-[#D4AF37]/40">
+                                ★
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[10px] text-gray-400 truncate mt-0.5">
+                            {biz.eslogan} • {biz.storeCoupons.length}{' '}
+                            {biz.storeCoupons.length === 1 ? 'promo' : 'promos'}
+                          </p>
+                        </div>
+                      </div>
+
+                      {/* Contador Protagonista de Cupones Usados por este Local */}
+                      <div className="shrink-0 text-right px-3 py-1.5 rounded-2xl bg-gradient-to-br from-[#201C12] to-[#121216] border border-[#D4AF37]/50">
+                        <div className="font-serif text-lg font-black text-[#F5D77F] leading-none">
+                          {biz.totalCanjesStore}
+                        </div>
+                        <span className="text-[9px] font-bold text-[#E5C07B] uppercase tracking-wider">
+                          Cupones
                         </span>
                       </div>
+                    </div>
 
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <h4 className="font-bold text-sm text-white truncate group-hover:text-[#F5D77F] transition-colors">
-                            {biz.nombre}
-                          </h4>
-                          {biz.esPremium && (
-                            <span className="shrink-0 text-[8px] font-black px-1.5 py-0.5 rounded bg-[#D4AF37]/20 text-[#F5D77F] border border-[#D4AF37]/40">
-                              ★
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-[10px] text-gray-400 truncate mt-0.5">
-                          {biz.eslogan} • {biz.storeCoupons.length} {biz.storeCoupons.length === 1 ? 'promo' : 'promos'}
-                        </p>
+                    {/* Barra Inferior de Métricas del Local */}
+                    <div className="grid grid-cols-4 gap-1.5 pt-2.5 border-t border-white/5 text-center text-[10px]">
+                      <div className="bg-[#0B0B0E] rounded-xl py-1.5 px-1">
+                        <span className="text-gray-400 block text-[9px]">Vistas</span>
+                        <span className="font-bold text-white">{biz.vistas}</span>
+                      </div>
+                      <div className="bg-[#0B0B0E] rounded-xl py-1.5 px-1">
+                        <span className="text-gray-400 block text-[9px]">Maps</span>
+                        <span className="font-bold text-[#E5C07B]">{biz.comoLlegar}</span>
+                      </div>
+                      <div className="bg-[#0B0B0E] rounded-xl py-1.5 px-1">
+                        <span className="text-gray-400 block text-[9px]">WhatsApp</span>
+                        <span className="font-bold text-emerald-400">{biz.whatsapp}</span>
+                      </div>
+                      <div className="bg-[#0B0B0E] rounded-xl py-1.5 px-1 flex flex-col items-center justify-center">
+                        <span className="text-[#F5D77F] font-bold flex items-center gap-0.5 text-[10px]">
+                          <span>Auditar</span>
+                          <ChevronRight className="w-3 h-3" />
+                        </span>
                       </div>
                     </div>
-
-                    {/* Contador Protagonista de Cupones Usados por este Local */}
-                    <div className="shrink-0 text-right px-3 py-1.5 rounded-2xl bg-gradient-to-br from-[#201C12] to-[#121216] border border-[#D4AF37]/50">
-                      <div className="font-serif text-lg font-black text-[#F5D77F] leading-none">
-                        {biz.totalCanjesStore}
-                      </div>
-                      <span className="text-[9px] font-bold text-[#E5C07B] uppercase tracking-wider">
-                        Cupones
-                      </span>
-                    </div>
                   </div>
-
-                  {/* Barra Inferior de Métricas del Local */}
-                  <div className="grid grid-cols-4 gap-1.5 pt-2.5 border-t border-white/5 text-center text-[10px]">
-                    <div className="bg-[#0B0B0E] rounded-xl py-1.5 px-1">
-                      <span className="text-gray-400 block text-[9px]">Vistas</span>
-                      <span className="font-bold text-white">{biz.vistas}</span>
-                    </div>
-                    <div className="bg-[#0B0B0E] rounded-xl py-1.5 px-1">
-                      <span className="text-gray-400 block text-[9px]">Maps</span>
-                      <span className="font-bold text-[#E5C07B]">{biz.comoLlegar}</span>
-                    </div>
-                    <div className="bg-[#0B0B0E] rounded-xl py-1.5 px-1">
-                      <span className="text-gray-400 block text-[9px]">WhatsApp</span>
-                      <span className="font-bold text-emerald-400">{biz.whatsapp}</span>
-                    </div>
-                    <div className="bg-[#0B0B0E] rounded-xl py-1.5 px-1 flex flex-col items-center justify-center">
-                      <span className="text-[#F5D77F] font-bold flex items-center gap-0.5 text-[10px]">
-                        <span>Auditar</span>
-                        <ChevronRight className="w-3 h-3" />
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              ))
+                ))
               )}
             </div>
           </section>

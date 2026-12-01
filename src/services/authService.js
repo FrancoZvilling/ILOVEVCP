@@ -51,7 +51,7 @@ export async function fetchCurrentUserProfile() {
 
   const { data: profile, error: profileError } = await supabase
     .from('profiles')
-    .select('id, nombre, apellido, email, whatsapp, iniciales, rol, localidad_preferida_id')
+    .select('id, nombre, apellido, email, whatsapp, iniciales, rol, localidad_preferida_id, ultima_lat, ultima_lng')
     .eq('id', authUser.id)
     .maybeSingle();
 
@@ -83,7 +83,9 @@ export async function fetchCurrentUserProfile() {
       profile.iniciales ||
       buildInitials(profile.nombre, profile.apellido, profile.email),
     rol: profile.rol || 'tourist',
-    localidadPreferidaId: profile.localidad_preferida_id || null
+    localidadPreferidaId: profile.localidad_preferida_id || null,
+    ultimaLat: profile.ultima_lat ?? null,
+    ultimaLng: profile.ultima_lng ?? null
   };
 }
 

@@ -20,7 +20,7 @@ import { comerciosMock } from '../../data/mocks/comercios';
 import { eventosMock } from '../../data/mocks/eventos';
 import EventsFeed from '../../components/tourist/EventsFeed';
 
-export default function Home({ currentZone, userName = '', allComercios = comerciosMock, allEvents = eventosMock, onOpenZoneSelector, onSelectBusiness, onSelectEvent }) {
+export default function Home({ currentZone, userName = '', categories = categoriasMock, allComercios = comerciosMock, allEvents = eventosMock, onOpenZoneSelector, onSelectBusiness, onSelectEvent }) {
   const [activeSection, setActiveSection] = useState('beneficios'); // 'beneficios' | 'eventos'
   const [selectedCategory, setSelectedCategory] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
@@ -204,7 +204,7 @@ export default function Home({ currentZone, userName = '', allComercios = comerc
           </div>
 
           <div className="flex gap-3 overflow-x-auto pt-2 pb-2.5 scrollbar-none -mx-5 px-5">
-            {categoriasMock.map((cat) => {
+            {(categories?.length > 0 ? categories : categoriasMock).map((cat) => {
               const isSelected = selectedCategory === cat.id;
               return (
                 <button

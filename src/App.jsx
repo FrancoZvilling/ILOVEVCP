@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import OnboardingLanding from './pages/tourist/OnboardingLanding';
 import ZoneSelector from './components/common/ZoneSelector';
 import Home from './pages/tourist/Home';
@@ -19,6 +19,7 @@ import BottomNav from './components/layout/BottomNav';
 import MerchantBottomNav from './components/layout/MerchantBottomNav';
 import AdminBottomNav from './components/layout/AdminBottomNav';
 import { localidadesMock } from './data/mocks/localidades';
+import { categoriasMock } from './data/mocks/categorias';
 import { comerciosMock, comerciosPendientesMock } from './data/mocks/comercios';
 import { promocionesCatalogoMock } from './data/mocks/cupones';
 import { eventosMock } from './data/mocks/eventos';
@@ -31,8 +32,13 @@ import {
   updateUserPassword
 } from './services/authService';
 import { isRunningAsInstalledPwa } from './utils/pwaHelper';
+import { enrichBusinessesWithRealDistance } from './utils/geoLocation';
 import {
   fetchAllDatabaseState,
+  subscribeToLocalitiesRealtime,
+  subscribeToCatalogRealtime,
+  incrementBusinessMetricInDb,
+  toggleReviewLikeInDb,
   syncToggleUserSavedInDb,
   createReviewInDb,
   registerPendingBusinessInDb,
@@ -67,7 +73,10 @@ export default function App() {
   const [isPasswordRecovery, setIsPasswordRecovery] = useState(false);
   const [deferredInstallPrompt, setDeferredInstallPrompt] = useState(null);
   const [localities, setLocalities] = useState(localidadesMock);
+  const [categories, setCategories] = useState(categoriasMock);
   const [activeZone, setActiveZone] = useState(localidadesMock[0]); // Carlos Paz
+  const [userCoords, setUserCoords] = useState(null);
+  const [pendingDeepLinkComercioId, setPendingDeepLinkComercioId] = useState(null);
   const [showZoneSelector, setShowZoneSelector] = useState(false);
   const [activeTab, setActiveTab] = useState('home');
   const [selectedBusiness, setSelectedBusiness] = useState(null);
@@ -101,6 +110,7 @@ export default function App() {
     rol: 'tourist'
   });
   const [roleAlertMsg, setRoleAlertMsg] = useState(null);
+  const isAuthenticated = Boolean(userProfile?.id);
 
   // Referencia al contenedor de scroll principal para resetear la posición arriba al cambiar de pantalla
   const mainContainerRef = useRef(null);
@@ -136,6 +146,7 @@ export default function App() {
           loadedLocalities = dbState.localities;
           setLocalities(dbState.localities);
         }
+        if (dbState.categories?.length > 0) setCategories(dbState.categories);
         if (Array.isArray(dbState.businesses)) setBusinesses(dbState.businesses);
         if (Array.isArray(dbState.pendingBusinesses)) setPendingBusinesses(dbState.pendingBusinesses);
         if (Array.isArray(dbState.coupons)) setCoupons(dbState.coupons);
@@ -147,6 +158,10 @@ export default function App() {
 
       if (profile) {
         setUserProfile(profile);
+
+        if (typeof profile.ultimaLat === 'number' && typeof profile.ultimaLng === 'number') {
+          setUserCoords({ lat: profile.ultimaLat, lng: profile.ultimaLng });
+        }
 
         if (profile.localidadPreferidaId && loadedLocalities.length > 0) {
           const prefZone = loadedLocalities.find(
@@ -219,6 +234,59 @@ export default function App() {
     };
   }, []);
 
+  // Suscripción en Tiempo Real (Supabase Realtime) a cambios en la tabla localidades
+  useEffect(() => {
+    const unsubscribe = subscribeToLocalitiesRealtime((freshLocalities) => {
+      setLocalities(freshLocalities);
+      setActiveZone((prev) => {
+        const stillExists = freshLocalities.find(
+          (l) => l.id === prev?.id && l.activa !== false
+        );
+        return (
+          stillExists ||
+          freshLocalities.find((l) => l.activa !== false) ||
+          freshLocalities[0]
+        );
+      });
+    });
+
+    return () => unsubscribe();
+  }, []);
+
+  // Suscripción en Tiempo Real (Supabase Realtime) para Home: comercios, promociones, eventos y categorías
+  useEffect(() => {
+    const unsubscribe = subscribeToCatalogRealtime(() => {
+      if (loadCloudDataRef.current) {
+        loadCloudDataRef.current({ routeBySession: false });
+      }
+    });
+
+    return () => unsubscribe();
+  }, []);
+
+  // Si el usuario llegó por un enlace compartido (?comercio=...) antes de loguearse, abrirlo al autenticarse
+  useEffect(() => {
+    if (!isAuthenticated || !pendingDeepLinkComercioId) return;
+    const targetBiz = businesses.find(
+      (b) => b.id === pendingDeepLinkComercioId && b.estado !== 'pausado'
+    );
+    if (targetBiz) {
+      const bizZone = localities.find((l) => l.id === targetBiz.localidadId);
+      if (bizZone) setActiveZone(bizZone);
+      setCurrentRole('tourist');
+      setShowZoneSelector(false);
+      setActiveTab('home');
+      setSelectedBusiness(targetBiz);
+      setPendingDeepLinkComercioId(null);
+    }
+  }, [isAuthenticated, pendingDeepLinkComercioId, businesses, localities]);
+
+  // Recalcula las distancias reales (m / km) de todos los comercios según el GPS vivo del usuario
+  const businessesWithRealDistance = useMemo(
+    () => enrichBusinessesWithRealDistance(businesses, userCoords),
+    [businesses, userCoords]
+  );
+
   // Captura del evento nativo de instalación PWA (Android / Chrome / Edge)
   useEffect(() => {
     const handleBeforeInstallPrompt = (e) => {
@@ -260,18 +328,13 @@ export default function App() {
     }
 
     if (comercioParam) {
-      const targetBiz = businesses.find((b) => b.id === comercioParam && b.estado !== 'pausado');
-      if (targetBiz) {
-        const bizZone = localities.find((l) => l.id === targetBiz.localidadId);
-        if (bizZone) setActiveZone(bizZone);
-        setCurrentRole('tourist');
+      setPendingDeepLinkComercioId(comercioParam);
+      if (!isAuthenticated) {
         setShowOnboarding(false);
-        setShowAuth(false);
+        setShowAuth(true);
         setShowZoneSelector(false);
-        setActiveTab('home');
-        setSelectedBusiness(targetBiz);
-        return;
       }
+      return;
     }
 
     if (qrParam === 'maestro' || qrParam === 'carteleria') {
@@ -381,17 +444,43 @@ export default function App() {
       email: '',
       telefono: '',
       iniciales: 'TU',
-      rol: 'tourist'
+      rol: 'tourist',
+      localidadPreferidaId: null
     });
+    setSavedBusinessIds([]);
+    setSavedEventIds([]);
+    setPendingBusinesses([]);
+    setSelectedBusiness(null);
+    setActiveCoupon(null);
+    setShowSavedBusinesses(false);
+    setShowBusinessRegister(false);
+    setShowZoneSelector(false);
     setCurrentRole('tourist');
+    setActiveTab('home');
+    setAuthInitialMode('login');
+    setShowOnboarding(false);
     setShowAuth(true);
   };
 
-  const handleZoneSelect = (zone) => {
+  const handleZoneSelect = (zone, coords = null) => {
     setActiveZone(zone);
     setShowZoneSelector(false);
-    setUserProfile((prev) => ({ ...prev, localidadPreferidaId: zone.id }));
-    updateOwnProfileFields({ localidad_preferida_id: zone.id });
+
+    const profileUpdate = { localidad_preferida_id: zone.id };
+    if (coords && typeof coords.lat === 'number' && typeof coords.lng === 'number') {
+      setUserCoords(coords);
+      profileUpdate.ultima_lat = coords.lat;
+      profileUpdate.ultima_lng = coords.lng;
+    }
+
+    setUserProfile((prev) => ({
+      ...prev,
+      localidadPreferidaId: zone.id,
+      ultimaLat: coords?.lat ?? prev.ultimaLat,
+      ultimaLng: coords?.lng ?? prev.ultimaLng
+    }));
+    updateOwnProfileFields(profileUpdate);
+
     try {
       localStorage.setItem('ilove_pwa_installed', 'true');
     } catch {
@@ -399,8 +488,24 @@ export default function App() {
     }
   };
 
+  // Seguimiento real de interacciones del turista (Vistas de Ficha, Rutas Maps y Clics WhatsApp)
+  const recordBusinessMetricOptimistic = (businessId, localField, dbMetricName) => {
+    if (!businessId) return;
+    setBusinesses((prev) =>
+      prev.map((b) =>
+        b.id === businessId
+          ? { ...b, [localField]: Number(b[localField] || 0) + 1 }
+          : b
+      )
+    );
+    incrementBusinessMetricInDb(businessId, dbMetricName);
+  };
+
   const handleSelectBusiness = (business) => {
     setSelectedBusiness(business);
+    if (business?.id && isAuthenticated) {
+      recordBusinessMetricOptimistic(business.id, 'vistasPerfil', 'vistas_perfil');
+    }
   };
 
   const handleBackFromDetail = () => {
@@ -410,6 +515,21 @@ export default function App() {
   const handleNavigateToMap = (business) => {
     setSelectedBusiness(business);
     setActiveTab('map');
+    if (business?.id && isAuthenticated) {
+      recordBusinessMetricOptimistic(business.id, 'clicsRutaMapa', 'clics_ruta_mapa');
+    }
+  };
+
+  const handleTrackWhatsappClick = (businessId) => {
+    if (businessId && isAuthenticated) {
+      recordBusinessMetricOptimistic(businessId, 'clicsWhatsapp', 'clics_whatsapp');
+    }
+  };
+
+  const handleTrackRouteClick = (businessId) => {
+    if (businessId && isAuthenticated) {
+      recordBusinessMetricOptimistic(businessId, 'clicsRutaMapa', 'clics_ruta_mapa');
+    }
   };
 
   const handleBackFromMap = () => {
@@ -422,23 +542,37 @@ export default function App() {
 
   // Abrir Modal de Cupón
   const handleOpenCoupon = (promoOrCoupon) => {
-    const existing = coupons.find((c) => c.id === promoOrCoupon.id || c.codigo === promoOrCoupon.codigo);
+    if (!promoOrCoupon) return;
+    const existing = coupons.find(
+      (c) =>
+        (promoOrCoupon.id && c.id === promoOrCoupon.id) ||
+        (promoOrCoupon.codigo && c.codigo === promoOrCoupon.codigo)
+    );
     if (existing) {
       setActiveCoupon(existing);
-    } else {
-      // Si viene de la ficha de un negocio directamente
+    } else if (selectedBusiness) {
       const fallback = {
-        id: promoOrCoupon.id || `promo-${selectedBusiness?.id || 'lago'}`,
-        comercioId: selectedBusiness?.id || 'resto-lago',
-        comercioNombre: selectedBusiness?.nombre || 'Resto Lago I LOVE CARLOS PAZ',
-        titulo: promoOrCoupon?.titulo || 'Cupón 20% OFF',
-        descuento: promoOrCoupon?.descuento || '20% OFF',
-        codigo: promoOrCoupon?.codigo || 'LAGO-20-8912',
-        imagen: selectedBusiness?.fotos?.[0] || 'https://images.unsplash.com/photo-1544025162-d76694265947?auto=format&fit=crop&w=800&q=80',
-        validez: promoOrCoupon?.validez || 'Válido todos los días',
-        condiciones: promoOrCoupon?.condicion || 'Consumo en salón. 1 canje por día.',
-        guardado: true,
+        id: promoOrCoupon.id || `promo-${selectedBusiness.id}`,
+        comercioId: selectedBusiness.id,
+        comercioNombre: selectedBusiness.nombre,
+        titulo: promoOrCoupon.titulo || 'Beneficio Exclusivo',
+        descuento: promoOrCoupon.descuento || 'BENEFICIO',
+        codigo: promoOrCoupon.codigo || '',
+        imagen:
+          promoOrCoupon.imagen ||
+          selectedBusiness.fotos?.[0] ||
+          'https://images.unsplash.com/photo-1544025162-d76694265947?auto=format&fit=crop&w=800&q=80',
+        validez: promoOrCoupon.validez || 'Válido todos los días',
+        condiciones:
+          promoOrCoupon.condiciones ||
+          promoOrCoupon.condicion ||
+          'Presentando el código QR en mostrador.',
+        activa: promoOrCoupon.activa !== false,
+        guardado: false,
         vecesUsado: 0,
+        vecesUsadoGlobal: 0,
+        misCanjesCount: 0,
+        misCanjes: [],
         historialCanjes: []
       };
       setActiveCoupon(fallback);
@@ -465,42 +599,49 @@ export default function App() {
     syncToggleUserSavedInDb('promocion', couponId, isCurrentlySaved);
   };
 
-  // Canje Recurrente por el Comercio vía RPC Segura en PostgreSQL (Suma visita en historial y métricas)
-  const handleSimulateRedeem = (couponId) => {
-    const now = new Date();
-    const timeString = `Hoy - ${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')} hs`;
-    const targetCoupon = coupons.find((c) => c.id === couponId);
+  // Validación Real de Canje por el Comercio vía RPC Segura en PostgreSQL
+  // (Acepta couponId o un objeto { couponId, codigo, comercioId, touristId, touristAlias })
+  const handleValidateMerchantCoupon = async (couponOrPayload) => {
+    const payload =
+      typeof couponOrPayload === 'string'
+        ? { couponId: couponOrPayload }
+        : couponOrPayload || {};
 
-    setCoupons((prev) =>
-      prev.map((c) => {
-        if (c.id === couponId) {
-          const newHistory = [
-            {
-              id: `canje-${Date.now()}`,
-              fecha: timeString,
-              comercio: c.comercioNombre,
-              descuento: c.descuento
-            },
-            ...(c.historialCanjes || [])
-          ];
-          const updated = {
-            ...c,
-            vecesUsado: (c.vecesUsado || 0) + 1,
-            historialCanjes: newHistory,
-            guardado: true
-          };
-          if (activeCoupon && activeCoupon.id === couponId) {
-            setActiveCoupon(updated);
-          }
-          return updated;
-        }
-        return c;
-      })
+    const targetCoupon = coupons.find(
+      (c) =>
+        (payload.couponId && c.id === payload.couponId) ||
+        (payload.codigo && c.codigo?.toUpperCase() === payload.codigo.toUpperCase())
     );
 
-    if (targetCoupon) {
-      redeemCouponViaRpc(targetCoupon.codigo || targetCoupon.id, targetCoupon.comercioId);
+    const codeToRedeem = payload.codigo || targetCoupon?.codigo || payload.couponId;
+    const comercioId = payload.comercioId || targetCoupon?.comercioId || null;
+    const touristId = payload.touristId || null;
+    const touristAlias = payload.touristAlias || 'Turista Verificado';
+
+    if (!codeToRedeem) {
+      return { ok: false, error: 'Código de cupón inválido.' };
     }
+
+    const { data, error } = await redeemCouponViaRpc(
+      codeToRedeem,
+      comercioId,
+      touristId,
+      touristAlias
+    );
+
+    if (error || !data?.ok) {
+      return {
+        ok: false,
+        error: error || 'No se pudo validar el cupón en el servidor.'
+      };
+    }
+
+    // Refrescamos estado desde Supabase para sincronizar métricas, historial y contadores
+    if (loadCloudDataRef.current) {
+      await loadCloudDataRef.current({ routeBySession: false });
+    }
+
+    return { ok: true, data };
   };
 
   // Gestor de Promociones del Comercio: Activar / Pausar
@@ -531,18 +672,8 @@ export default function App() {
   };
 
   // Publicación de Reseña en Vivo y Sincronización del Promedio de Estrellas del Comercio
-  const handleAddReview = (businessId, newReview, nextAvgRating, nextReviewsCount, seededBaseReviews = null) => {
-    setReviews((prev) => {
-      if (seededBaseReviews) {
-        const clonedBase = seededBaseReviews.map((r) => ({
-          ...r,
-          id: `${r.id}-${businessId}`,
-          comercioId: businessId
-        }));
-        return [newReview, ...clonedBase, ...prev];
-      }
-      return [newReview, ...prev];
-    });
+  const handleAddReview = (businessId, newReview, nextAvgRating, nextReviewsCount) => {
+    setReviews((prev) => [newReview, ...prev]);
 
     setBusinesses((prev) =>
       prev.map((b) =>
@@ -561,6 +692,18 @@ export default function App() {
     }
 
     createReviewInDb(businessId, newReview);
+  };
+
+  // Persistencia de Likes ("Me gusta") en Reseñas vía RPC segura
+  const handleToggleReviewLike = (reviewId, delta = 1) => {
+    setReviews((prev) =>
+      prev.map((r) =>
+        r.id === reviewId
+          ? { ...r, likes: Math.max(0, Number(r.likes || 0) + delta) }
+          : r
+      )
+    );
+    toggleReviewLikeInDb(reviewId, delta);
   };
 
   // Moderación del Admin: Aprobar solicitud de comercio pendiente
@@ -721,181 +864,6 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#070709] flex flex-col items-center justify-center sm:py-6 sm:px-4">
-      
-      {/* Selector de Pantallas Rápido para Demostración al Cliente */}
-      <div className="hidden sm:flex items-center gap-1.5 mb-3 bg-[#141418] border border-white/10 px-3 py-1.5 rounded-full text-[11px] text-gray-400 select-none shadow-md flex-wrap justify-center">
-        <span className="text-[#E5C07B] font-bold mr-1">Demo Flujo:</span>
-        <button
-          type="button"
-          onClick={() => {
-            setCurrentRole('tourist');
-            setShowOnboarding(true);
-            setShowAuth(false);
-            setShowZoneSelector(false);
-            setShowBusinessRegister(false);
-            setSelectedBusiness(null);
-          }}
-          className={`px-2.5 py-0.5 rounded-full transition-colors cursor-pointer ${
-            currentRole === 'tourist' && showOnboarding ? 'bg-[#D4AF37] text-black font-bold' : 'hover:text-white'
-          }`}
-        >
-          0. Onboarding
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setCurrentRole('tourist');
-            setShowOnboarding(false);
-            setShowAuth(true);
-            setShowZoneSelector(false);
-            setShowBusinessRegister(false);
-            setSelectedBusiness(null);
-          }}
-          className={`px-2.5 py-0.5 rounded-full transition-colors cursor-pointer ${
-            currentRole === 'tourist' && !showOnboarding && !showBusinessRegister && showAuth ? 'bg-[#D4AF37] text-black font-bold' : 'hover:text-white'
-          }`}
-        >
-          1. Login
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setCurrentRole('tourist');
-            setShowOnboarding(false);
-            setShowAuth(false);
-            setShowZoneSelector(true);
-            setShowBusinessRegister(false);
-            setSelectedBusiness(null);
-          }}
-          className={`px-2.5 py-0.5 rounded-full transition-colors cursor-pointer ${
-            currentRole === 'tourist' && !showOnboarding && !showBusinessRegister && showZoneSelector ? 'bg-[#D4AF37] text-black font-bold' : 'hover:text-white'
-          }`}
-        >
-          2. Zona
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setCurrentRole('tourist');
-            setShowOnboarding(false);
-            setShowAuth(false);
-            setShowZoneSelector(false);
-            setShowBusinessRegister(false);
-            setSelectedBusiness(null);
-            setActiveTab('home');
-          }}
-          className={`px-2.5 py-0.5 rounded-full transition-colors cursor-pointer ${
-            currentRole === 'tourist' && !showOnboarding && !showBusinessRegister && !showAuth && !showZoneSelector && !selectedBusiness && activeTab === 'home'
-              ? 'bg-[#D4AF37] text-black font-bold'
-              : 'hover:text-white'
-          }`}
-        >
-          3. Home
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setCurrentRole('tourist');
-            setShowOnboarding(false);
-            setShowAuth(false);
-            setShowZoneSelector(false);
-            setShowBusinessRegister(false);
-            setSelectedBusiness(businesses[0]);
-            setActiveTab('home');
-          }}
-          className={`px-2.5 py-0.5 rounded-full transition-colors cursor-pointer ${
-            currentRole === 'tourist' && !showOnboarding && !showBusinessRegister && selectedBusiness && activeTab === 'home' ? 'bg-[#D4AF37] text-black font-bold' : 'hover:text-white'
-          }`}
-        >
-          4. Ficha
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setCurrentRole('tourist');
-            setShowOnboarding(false);
-            setShowAuth(false);
-            setShowZoneSelector(false);
-            setShowBusinessRegister(false);
-            setSelectedBusiness(null);
-            setActiveTab('map');
-          }}
-          className={`px-2.5 py-0.5 rounded-full transition-colors cursor-pointer ${
-            currentRole === 'tourist' && !showOnboarding && !showBusinessRegister && activeTab === 'map' ? 'bg-[#D4AF37] text-black font-bold' : 'hover:text-white'
-          }`}
-        >
-          5. Mapa
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setCurrentRole('tourist');
-            setShowOnboarding(false);
-            setShowAuth(false);
-            setShowZoneSelector(false);
-            setShowBusinessRegister(false);
-            setSelectedBusiness(null);
-            setActiveTab('coupons');
-          }}
-          className={`px-2.5 py-0.5 rounded-full transition-colors cursor-pointer ${
-            currentRole === 'tourist' && !showOnboarding && !showBusinessRegister && activeTab === 'coupons' ? 'bg-[#D4AF37] text-black font-bold' : 'hover:text-white'
-          }`}
-        >
-          6. Cupones QR
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setCurrentRole('tourist');
-            setShowOnboarding(false);
-            setShowAuth(false);
-            setShowZoneSelector(false);
-            setShowBusinessRegister(false);
-            setSelectedBusiness(null);
-            setShowSavedBusinesses(false);
-            setActiveTab('profile');
-          }}
-          className={`px-2.5 py-0.5 rounded-full transition-colors cursor-pointer ${
-            currentRole === 'tourist' && !showOnboarding && !showBusinessRegister && activeTab === 'profile' ? 'bg-[#D4AF37] text-black font-bold' : 'hover:text-white'
-          }`}
-        >
-          7. Perfil
-        </button>
-        <div className="w-[1px] h-3.5 bg-white/15 mx-0.5" />
-        <button
-          type="button"
-          onClick={() => {
-            setShowOnboarding(false);
-            setShowAuth(false);
-            setShowZoneSelector(false);
-            setShowBusinessRegister(false);
-            setCurrentRole('merchant');
-            setMerchantTab('scanner');
-          }}
-          className={`px-2.5 py-0.5 rounded-full transition-colors cursor-pointer ${
-            currentRole === 'merchant' && !showBusinessRegister ? 'bg-[#D4AF37] text-black font-bold' : 'hover:text-white text-[#E5C07B]'
-          }`}
-        >
-          🏪 Comercio
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setShowOnboarding(false);
-            setShowAuth(false);
-            setShowZoneSelector(false);
-            setShowBusinessRegister(false);
-            setCurrentRole('admin');
-            setAdminTab('metrics');
-          }}
-          className={`px-2.5 py-0.5 rounded-full transition-colors cursor-pointer ${
-            currentRole === 'admin' && !showBusinessRegister ? 'bg-[#D4AF37] text-black font-bold' : 'hover:text-white text-[#F5D77F]'
-          }`}
-        >
-          🛡️ Admin
-        </button>
-      </div>
-
       {/* Contenedor móvil con formato PWA */}
       <div className="w-full max-w-md min-h-screen sm:min-h-[844px] sm:h-[844px] bg-[#0B0B0E] sm:rounded-[38px] sm:border sm:border-white/10 sm:shadow-2xl overflow-hidden relative flex flex-col">
         {/* Barra superior de estado (Modo Mockup en Desktop) */}
@@ -945,7 +913,7 @@ export default function App() {
                 setShowAuth(true);
               }}
             />
-          ) : showAuth ? (
+          ) : showAuth || !isAuthenticated ? (
             <AuthLogin
               initialMode={authInitialMode}
               isRecoveryMode={isPasswordRecovery}
@@ -958,6 +926,7 @@ export default function App() {
           ) : showZoneSelector ? (
             <ZoneSelector 
               initialZone={activeZone.id} 
+              initialCoords={userCoords}
               localities={localities}
               onSelectZone={handleZoneSelect} 
             />
@@ -981,7 +950,7 @@ export default function App() {
               onSwitchToTourist={() => setCurrentRole('tourist')}
               onRegisterBusiness={() => setShowBusinessRegister(true)}
               coupons={coupons}
-              onValidateCoupon={handleSimulateRedeem}
+              onValidateCoupon={handleValidateMerchantCoupon}
               onToggleCouponActive={handleToggleCouponActive}
               onCreateCoupon={handleCreateCoupon}
               onUpdateBusiness={handleUpdateBusiness}
@@ -1011,17 +980,25 @@ export default function App() {
             />
           ) : selectedBusiness && activeTab === 'home' ? (
             <BusinessDetail
-              comercio={selectedBusiness}
+              comercio={
+                businessesWithRealDistance.find((b) => b.id === selectedBusiness.id) ||
+                selectedBusiness
+              }
               userName={userProfile.nombre}
+              businessCoupons={coupons.filter(
+                (c) => c.comercioId === selectedBusiness.id && c.activa !== false
+              )}
               isSaved={savedBusinessIds.includes(selectedBusiness.id)}
               onToggleSave={handleToggleSaveBusiness}
               onBack={handleBackFromDetail}
               onNavigateToMap={handleNavigateToMap}
               onOpenCoupon={handleOpenCoupon}
-              allComercios={businesses}
+              allComercios={businessesWithRealDistance}
               onSelectRelatedBusiness={(b) => setSelectedBusiness(b)}
               reviews={reviews}
               onAddReview={handleAddReview}
+              onToggleReviewLike={handleToggleReviewLike}
+              onTrackWhatsappClick={handleTrackWhatsappClick}
             />
           ) : (
             <>
@@ -1029,7 +1006,8 @@ export default function App() {
                 <Home
                   currentZone={activeZone}
                   userName={userProfile.nombre}
-                  allComercios={businesses}
+                  categories={categories}
+                  allComercios={businessesWithRealDistance}
                   allEvents={events}
                   onOpenZoneSelector={() => setShowZoneSelector(true)}
                   onSelectBusiness={handleSelectBusiness}
@@ -1039,15 +1017,24 @@ export default function App() {
 
               {activeTab === 'map' && (
                 <MapView
-                  comercio={selectedBusiness}
+                  comercio={
+                    selectedBusiness
+                      ? businessesWithRealDistance.find((b) => b.id === selectedBusiness.id) ||
+                        selectedBusiness
+                      : null
+                  }
                   initialMode={selectedBusiness ? 'route' : 'explore'}
-                  allComercios={businesses}
+                  allComercios={businessesWithRealDistance}
                   currentZone={activeZone}
+                  userCoords={userCoords}
+                  categories={categories}
                   onBack={handleBackFromMap}
                   onOpenBusinessDetail={(b) => {
-                    setSelectedBusiness(b);
+                    handleSelectBusiness(b);
                     setActiveTab('home');
                   }}
+                  onTrackRouteClick={handleTrackRouteClick}
+                  onUpdateUserCoords={(coords) => setUserCoords(coords)}
                 />
               )}
 
@@ -1055,7 +1042,7 @@ export default function App() {
                 <CouponsView 
                   coupons={coupons}
                   currentZone={activeZone}
-                  businesses={businesses}
+                  businesses={businessesWithRealDistance}
                   onOpenCouponModal={handleOpenCoupon} 
                   onToggleSave={handleToggleSaveCoupon}
                 />
@@ -1098,7 +1085,7 @@ export default function App() {
                       zona: activeZone.nombre
                     }}
                     savedCount={savedBusinessIds.length + savedEventIds.length}
-                    redeemedCount={coupons.reduce((acc, c) => acc + (c.vecesUsado || 0), 0)}
+                    redeemedCount={coupons.reduce((acc, c) => acc + (c.misCanjesCount ?? 0), 0)}
                     hasOwnedBusiness={Boolean(
                       userProfile?.id && businesses.some((b) => b.ownerId === userProfile.id)
                     )}
@@ -1119,10 +1106,18 @@ export default function App() {
         {/* Modal de Cupón Activo con QR */}
         {activeCoupon && (
           <ActiveCouponModal
-            coupon={activeCoupon}
+            coupon={coupons.find((c) => c.id === activeCoupon.id) || activeCoupon}
+            touristUser={{
+              id: userProfile?.id,
+              nombre: userProfile?.nombre
+            }}
             onClose={() => setActiveCoupon(null)}
             onToggleSave={handleToggleSaveCoupon}
-            onSimulateRedeem={handleSimulateRedeem}
+            onRedemptionDetected={() => {
+              if (loadCloudDataRef.current) {
+                loadCloudDataRef.current({ routeBySession: false });
+              }
+            }}
           />
         )}
 
@@ -1162,8 +1157,8 @@ export default function App() {
           />
         )}
 
-        {/* Barra Inferior de Navegación (Turista vs Comercio vs Admin) */}
-        {!showOnboarding && !showAuth && !showZoneSelector && !showBusinessRegister && (
+        {/* Barra Inferior de Navegación (Turista vs Comercio vs Admin) — Oculta si no está logueado */}
+        {isAuthenticated && !isCheckingSession && !showOnboarding && !showAuth && !showZoneSelector && !showBusinessRegister && (
           currentRole === 'admin' ? (
             <AdminBottomNav
               activeTab={adminTab}

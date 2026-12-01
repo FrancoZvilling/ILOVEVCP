@@ -7,7 +7,11 @@ export function calculateDistanceKm(lat1, lng1, lat2, lng2) {
     typeof lat1 !== 'number' ||
     typeof lng1 !== 'number' ||
     typeof lat2 !== 'number' ||
-    typeof lng2 !== 'number'
+    typeof lng2 !== 'number' ||
+    Number.isNaN(lat1) ||
+    Number.isNaN(lng1) ||
+    Number.isNaN(lat2) ||
+    Number.isNaN(lng2)
   ) {
     return 0;
   }
@@ -26,7 +30,41 @@ export function calculateDistanceKm(lat1, lng1, lat2, lng2) {
       Math.sin(dLng / 2);
 
   const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-  return Math.round(R * c * 10) / 10;
+  const rawKm = R * c;
+
+  // Mayor precisión para distancias menores a 1 km (ej. 0.25 km = 250 m)
+  if (rawKm < 1) {
+    return Math.round(rawKm * 100) / 100;
+  }
+  return Math.round(rawKm * 10) / 10;
+}
+
+/**
+ * Formatea la distancia real en texto amigable para el turista
+ * (ej. "350 m • 4 min caminando" o "2.4 km • 6 min en auto")
+ */
+export function formatDistanceLabel(distanceKm) {
+  if (typeof distanceKm !== 'number' || Number.isNaN(distanceKm)) {
+    return 'En la zona';
+  }
+
+  if (distanceKm < 1) {
+    const meters = Math.max(50, Math.round((distanceKm * 1000) / 10) * 10);
+    const walkMins = Math.max(1, Math.round(meters / 80));
+    return `${meters} m • ${walkMins} min caminando`;
+  }
+
+  if (distanceKm < 3) {
+    const walkMins = Math.max(12, Math.round((distanceKm * 1000) / 80));
+    return `${distanceKm.toFixed(1)} km • ${walkMins} min caminando`;
+  }
+
+  const driveMins = Math.max(5, Math.round((distanceKm / 40) * 60));
+  if (driveMins < 60) {
+    return `${distanceKm.toFixed(1)} km • ${driveMins} min en auto`;
+  }
+
+  return `${Math.round(distanceKm)} km de tu ubicación`;
 }
 
 /**
@@ -61,4 +99,27 @@ export function detectLocalityByCoords(userLat, userLng, localities = []) {
     detectedZone,
     zonesWithDistance
   };
+}
+
+/**
+ * Recalcula dinámicamente la distancia real (km y texto) de cada comercio
+ * respecto a las coordenadas GPS vivas del turista.
+ */
+export function enrichBusinessesWithRealDistance(businesses = [], userCoords = null) {
+  if (!userCoords || typeof userCoords.lat !== 'number' || typeof userCoords.lng !== 'number') {
+    return businesses;
+  }
+
+  return businesses.map((biz) => {
+    const bizLat = Number(biz.coordenadas?.lat);
+    const bizLng = Number(biz.coordenadas?.lng);
+    if (Number.isNaN(bizLat) || Number.isNaN(bizLng)) return biz;
+
+    const realDistKm = calculateDistanceKm(userCoords.lat, userCoords.lng, bizLat, bizLng);
+    return {
+      ...biz,
+      distanciaKm: realDistKm,
+      distancia: formatDistanceLabel(realDistKm)
+    };
+  });
 }

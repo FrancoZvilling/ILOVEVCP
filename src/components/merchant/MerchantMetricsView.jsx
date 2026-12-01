@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   QrCode,
   Eye,
@@ -13,16 +13,56 @@ import {
   ShieldCheck,
   Tag
 } from 'lucide-react';
+import {
+  filterRedemptionsByPeriod,
+  computeWeeklyDayBreakdown,
+  computePeakTimeSlots,
+  getTodayWeekdayIndex
+} from '../../utils/metricsHelpers';
 
 export default function MerchantMetricsView({ business, coupons = [] }) {
   const [period, setPeriod] = useState('week'); // 'today' | 'week' | 'month' | 'all'
-  const [selectedDayIndex, setSelectedDayIndex] = useState(5); // Sábado destacado por defecto
+  const [selectedDayIndex, setSelectedDayIndex] = useState(() => getTodayWeekdayIndex());
 
   // Cupones reales pertenecientes a este local
-  const businessCoupons = coupons.filter((c) => c.comercioId === business?.id);
+  const businessCoupons = useMemo(
+    () => coupons.filter((c) => c.comercioId === business?.id),
+    [coupons, business?.id]
+  );
 
-  // Canjes y métricas reales acumuladas del comercio (inician en 0)
-  const realTotalScans = businessCoupons.reduce((acc, c) => acc + Number(c.vecesUsado || 0), 0);
+  // Todos los canjes reales del comercio enriquecidos con título/descuento/código
+  const allBusinessLogs = useMemo(
+    () =>
+      businessCoupons.flatMap((c) =>
+        (c.historialCanjes || []).map((h) => ({
+          ...h,
+          cliente: h.turista || 'Turista Verificado',
+          descuento: h.descuento || c.descuento,
+          titulo: c.titulo,
+          codigo: c.codigo,
+          promocionId: c.id
+        }))
+      ),
+    [businessCoupons]
+  );
+
+  // Canjes filtrados por el período temporal real seleccionado (Hoy / Semana / Mes / Total)
+  const filteredLogs = useMemo(
+    () => filterRedemptionsByPeriod(allBusinessLogs, period),
+    [allBusinessLogs, period]
+  );
+
+  const globalCounterSum = businessCoupons.reduce(
+    (acc, c) => acc + Number(c.vecesUsadoGlobal ?? c.vecesUsado ?? 0),
+    0
+  );
+
+  const periodCanjesCount =
+    period === 'all'
+      ? Math.max(filteredLogs.length, globalCounterSum)
+      : filteredLogs.length;
+
+  // Métricas reales acumuladas del comercio (sincronizadas con Supabase)
   const realVistas = Number(business?.vistasPerfil || 0);
   const realComoLlegar = Number(business?.clicsRutaMapa || 0);
   const realWhatsapp = Number(business?.clicsWhatsapp || 0);
@@ -30,61 +70,65 @@ export default function MerchantMetricsView({ business, coupons = [] }) {
 
   const periodLabels = {
     today: 'Hoy',
-    week: 'Esta semana',
-    month: 'Este mes',
-    all: 'Histórico'
+    week: 'Últimos 7 días',
+    month: 'Últimos 30 días',
+    all: 'Histórico total'
   };
 
   const currentStats = {
     label: periodLabels[period],
-    canjes: realTotalScans,
-    trend: realTotalScans > 0 ? 'En vivo' : 'Sin actividad',
+    canjes: periodCanjesCount,
+    trend: periodCanjesCount > 0 ? 'En vivo' : 'Sin actividad',
     vistas: realVistas,
     comoLlegar: realComoLlegar,
     whatsapp: realWhatsapp,
     guardados: realGuardados
   };
 
-  // Desglose real por día de la semana (0 si aún no hay canjes)
-  const weeklyActivity = [
-    { day: 'Lun', count: 0, label: 'Lunes' },
-    { day: 'Mar', count: 0, label: 'Martes' },
-    { day: 'Mié', count: 0, label: 'Miércoles' },
-    { day: 'Jue', count: 0, label: 'Jueves' },
-    { day: 'Vie', count: 0, label: 'Viernes' },
-    { day: 'Sáb', count: realTotalScans, label: 'Sábado' },
-    { day: 'Dom', count: 0, label: 'Domingo' }
-  ];
+  // Desglose REAL por día de la semana (Lun–Dom) según `fecha_canje`
+  const { days: weeklyActivity, peakDayIndex, maxCount } = useMemo(
+    () => computeWeeklyDayBreakdown(filteredLogs),
+    [filteredLogs]
+  );
 
-  const maxDayCount = Math.max(...weeklyActivity.map((d) => d.count), 1);
+  useEffect(() => {
+    setSelectedDayIndex(peakDayIndex);
+  }, [peakDayIndex, period]);
 
-  // Rendimiento real por promoción creada por el comercio
-  const promoPerformance = businessCoupons.map((c) => ({
-    id: c.id,
-    titulo: c.titulo,
-    descuento: c.descuento,
-    codigo: c.codigo,
-    usos: Number(c.vecesUsado || 0),
-    activa: c.activa !== false
-  }));
+  const maxDayCount = Math.max(maxCount, 1);
+
+  // Franjas horarias de mayor demanda calculadas 100% con datos reales
+  const peakTimeSlots = useMemo(
+    () => computePeakTimeSlots(filteredLogs),
+    [filteredLogs]
+  );
+
+  // Rendimiento real por promoción del comercio dentro del período seleccionado
+  const promoPerformance = useMemo(
+    () =>
+      businessCoupons.map((c) => {
+        const promoLogs = filteredLogs.filter((l) => l.promocionId === c.id);
+        const usos =
+          period === 'all'
+            ? Math.max(promoLogs.length, Number(c.vecesUsadoGlobal ?? c.vecesUsado ?? 0))
+            : promoLogs.length;
+        return {
+          id: c.id,
+          titulo: c.titulo,
+          descuento: c.descuento,
+          codigo: c.codigo,
+          usos,
+          activa: c.activa !== false
+        };
+      }),
+    [businessCoupons, filteredLogs, period]
+  );
 
   const totalPromoUsos = promoPerformance.reduce((acc, p) => acc + p.usos, 0);
 
-  // Bitácora real de canjes verificados (sin clientes ficticios)
-  const allLogs = businessCoupons.flatMap((c) =>
-    (c.historialCanjes || []).map((h) => ({
-      ...h,
-      cliente: h.turista || 'Turista Verificado',
-      descuento: c.descuento,
-      titulo: c.titulo,
-      codigo: c.codigo,
-      isLive: true
-    }))
-  );
-
   return (
     <div className="space-y-5 animate-fadeIn">
-      {/* 1. Selector de Período Temporal */}
+      {/* 1. Selector de Período Temporal (100% Funcional sobre fecha_canje real) */}
       <div className="grid grid-cols-4 p-1 rounded-2xl bg-[#141418] border border-white/10 shadow-inner">
         {[
           { id: 'today', label: 'Hoy' },
@@ -112,7 +156,7 @@ export default function MerchantMetricsView({ business, coupons = [] }) {
 
       {/* 2. KPIs Principales de Seguimiento (Sin Montos ni Datos Sensibles) */}
       <div className="grid grid-cols-2 gap-3">
-        {/* KPI 1: Cupones Canjeados (Conectado en vivo) */}
+        {/* KPI 1: Cupones Canjeados (Conectado en vivo y filtrado por período) */}
         <div className="bg-gradient-to-br from-[#1C1A14] via-[#141418] to-[#121216] border border-gold-border/60 rounded-3xl p-4 space-y-2 shadow-lg">
           <div className="flex items-center justify-between">
             <div className="w-8 h-8 rounded-xl bg-[#D4AF37]/20 border border-[#D4AF37]/40 flex items-center justify-center text-[#F5D77F]">
@@ -131,7 +175,7 @@ export default function MerchantMetricsView({ business, coupons = [] }) {
               Cupones Canjeados
             </p>
             <p className="text-[9px] text-gray-400">
-              Visitas verificadas en caja
+              {currentStats.label}
             </p>
           </div>
         </div>
@@ -143,7 +187,7 @@ export default function MerchantMetricsView({ business, coupons = [] }) {
               <Eye className="w-4 h-4" />
             </div>
             <span className="text-[9px] text-gray-400 font-semibold">
-              {currentStats.label}
+              Acumulado
             </span>
           </div>
           <div>
@@ -177,12 +221,12 @@ export default function MerchantMetricsView({ business, coupons = [] }) {
               Solicitudes de Ruta
             </p>
             <p className="text-[9px] text-gray-400">
-              Tocaron "Cómo llegar"
+              Tocaron &quot;Cómo llegar&quot;
             </p>
           </div>
         </div>
 
-        {/* KPI 4: Guardados y WhatsApp */}
+        {/* KPI 4: Locales Guardados y WhatsApp */}
         <div className="bg-[#141418] border border-white/5 rounded-3xl p-4 space-y-2 shadow-lg">
           <div className="flex items-center justify-between">
             <div className="w-8 h-8 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center text-red-400">
@@ -207,7 +251,7 @@ export default function MerchantMetricsView({ business, coupons = [] }) {
         </div>
       </div>
 
-      {/* 3. Desglose por Promoción Activa */}
+      {/* 3. Desglose por Promoción Activa (Filtrado por período) */}
       <div className="bg-[#141418] border border-white/5 rounded-3xl p-4 sm:p-5 space-y-3.5 shadow-lg">
         <div className="flex items-center justify-between pb-2 border-b border-white/5">
           <h3 className="text-xs uppercase tracking-wider text-[#C9A66B] font-bold flex items-center gap-1.5">
@@ -215,7 +259,7 @@ export default function MerchantMetricsView({ business, coupons = [] }) {
             <span>Uso por Promoción</span>
           </h3>
           <span className="text-[10px] text-gray-400">
-            {totalPromoUsos} canjes acumulados
+            {totalPromoUsos} {totalPromoUsos === 1 ? 'canje' : 'canjes'} ({currentStats.label})
           </span>
         </div>
 
@@ -239,7 +283,7 @@ export default function MerchantMetricsView({ business, coupons = [] }) {
                       </span>
                     </div>
                     <span className="text-xs font-bold text-[#F5D77F] shrink-0">
-                      {promo.usos} usos ({pct}%)
+                      {promo.usos} {promo.usos === 1 ? 'uso' : 'usos'} ({pct}%)
                     </span>
                   </div>
 
@@ -257,16 +301,16 @@ export default function MerchantMetricsView({ business, coupons = [] }) {
         </div>
       </div>
 
-      {/* 4. Afluencia por Días y Horarios Pico (Gráfico Operativo) */}
+      {/* 4. Afluencia por Días y Horarios Pico (100% Real desde fecha_canje) */}
       <div className="bg-[#141418] border border-white/5 rounded-3xl p-4 sm:p-5 space-y-4 shadow-lg">
         <div className="flex items-center justify-between">
           <div>
             <h3 className="text-xs uppercase tracking-wider text-[#C9A66B] font-bold flex items-center gap-1.5">
               <Flame className="w-3.5 h-3.5 text-[#F5D77F]" />
-              <span>Afluencia Semanal (Canjes)</span>
+              <span>Afluencia por Día (Canjes)</span>
             </h3>
             <p className="text-[10px] text-gray-400 mt-0.5">
-              Tocá una barra para ver el detalle diario
+              Tocá una barra para ver el detalle ({currentStats.label})
             </p>
           </div>
           <span className="px-2.5 py-1 rounded-full bg-[#D4AF37]/15 border border-[#D4AF37]/30 text-[#F5D77F] text-[10px] font-bold">
@@ -274,10 +318,13 @@ export default function MerchantMetricsView({ business, coupons = [] }) {
           </span>
         </div>
 
-        {/* Gráfico de Barras Semanal */}
+        {/* Gráfico de Barras Lun-Dom Real */}
         <div className="flex items-end justify-between gap-2 h-28 pt-3 px-1">
           {weeklyActivity.map((item, idx) => {
-            const heightPct = Math.max(18, Math.round((item.count / maxDayCount) * 100));
+            const heightPct =
+              item.count === 0
+                ? 10
+                : Math.max(20, Math.round((item.count / maxDayCount) * 100));
             const isSelected = selectedDayIndex === idx;
             return (
               <button
@@ -286,9 +333,13 @@ export default function MerchantMetricsView({ business, coupons = [] }) {
                 onClick={() => setSelectedDayIndex(idx)}
                 className="flex-1 flex flex-col items-center gap-1.5 h-full justify-end cursor-pointer group"
               >
-                <span className={`text-[9px] font-bold transition-colors ${
-                  isSelected ? 'text-[#F5D77F]' : 'text-gray-500 group-hover:text-gray-300'
-                }`}>
+                <span
+                  className={`text-[9px] font-bold transition-colors ${
+                    isSelected
+                      ? 'text-[#F5D77F]'
+                      : 'text-gray-500 group-hover:text-gray-300'
+                  }`}
+                >
                   {item.count}
                 </span>
                 <div className="w-full flex-1 flex items-end justify-center">
@@ -296,14 +347,18 @@ export default function MerchantMetricsView({ business, coupons = [] }) {
                     className={`w-full max-w-[26px] rounded-t-xl transition-all duration-300 ${
                       isSelected
                         ? 'bg-gradient-to-t from-[#B8860B] via-[#D4AF37] to-[#F5D77F] shadow-[0_0_12px_rgba(212,175,55,0.45)]'
+                        : item.count > 0
+                        ? 'bg-[#D4AF37]/30 group-hover:bg-[#D4AF37]/50'
                         : 'bg-white/10 group-hover:bg-white/20'
                     }`}
                     style={{ height: `${heightPct}%` }}
                   />
                 </div>
-                <span className={`text-[10px] font-semibold ${
-                  isSelected ? 'text-white' : 'text-gray-400'
-                }`}>
+                <span
+                  className={`text-[10px] font-semibold ${
+                    isSelected ? 'text-white' : 'text-gray-400'
+                  }`}
+                >
                   {item.day}
                 </span>
               </button>
@@ -311,16 +366,29 @@ export default function MerchantMetricsView({ business, coupons = [] }) {
           })}
         </div>
 
-        {/* Insights de Horarios Pico para el Staff */}
+        {/* Insights Reales de Horarios Pico para el Staff */}
         <div className="p-3 rounded-2xl bg-[#0B0B0E] border border-white/5 space-y-1.5">
           <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#F5D77F]">
             <Clock className="w-3.5 h-3.5" />
             <span>Franjas Horarias de Mayor Demanda</span>
           </div>
-          <p className="text-[11px] text-gray-300 leading-relaxed">
-            • Pico nocturno: <strong className="text-white">Vie y Sáb 20:30 – 23:00 hs</strong><br />
-            • Segundo pico: <strong className="text-white">Domingos 12:30 – 14:30 hs</strong>
-          </p>
+          {peakTimeSlots.length === 0 ? (
+            <p className="text-[11px] text-gray-400 leading-relaxed">
+              Cuando se validen cupones en este período, calcularemos automáticamente tus franjas horarias pico.
+            </p>
+          ) : (
+            <div className="space-y-1 text-[11px] text-gray-300 leading-relaxed">
+              {peakTimeSlots.map((slot, index) => (
+                <p key={slot.id}>
+                  • {index === 0 ? 'Pico principal' : 'Segundo pico'}:{' '}
+                  <strong className="text-white">
+                    {slot.label} ({slot.range})
+                  </strong>{' '}
+                  — {slot.count} {slot.count === 1 ? 'canje' : 'canjes'} ({slot.pct}%)
+                </p>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 
@@ -340,16 +408,20 @@ export default function MerchantMetricsView({ business, coupons = [] }) {
           </div>
           <div className="flex items-center justify-between p-2.5 rounded-xl bg-[#0B0B0E] border border-white/5">
             <span className="text-gray-300">2. Pidieron ruta o WhatsApp</span>
-            <span className="font-bold text-[#E5C07B]">{currentStats.comoLlegar + currentStats.whatsapp}</span>
+            <span className="font-bold text-[#E5C07B]">
+              {currentStats.comoLlegar + currentStats.whatsapp}
+            </span>
           </div>
           <div className="flex items-center justify-between p-2.5 rounded-xl bg-[#1C1A14] border border-[#D4AF37]/40">
-            <span className="text-[#FAF6EE] font-semibold">3. Canjearon QR presencialmente</span>
+            <span className="text-[#FAF6EE] font-semibold">
+              3. Canjearon QR ({currentStats.label})
+            </span>
             <span className="font-extrabold text-[#F5D77F]">{currentStats.canjes}</span>
           </div>
         </div>
       </div>
 
-      {/* 6. Bitácora Completa de Canjes Verificados */}
+      {/* 6. Bitácora Completa de Canjes Verificados (Filtrada por período) */}
       <div className="bg-[#141418] border border-white/5 rounded-3xl p-4 sm:p-5 space-y-3 shadow-lg">
         <div className="flex items-center justify-between pb-2 border-b border-white/5">
           <h3 className="text-xs uppercase tracking-wider text-[#C9A66B] font-bold flex items-center gap-1.5">
@@ -357,17 +429,17 @@ export default function MerchantMetricsView({ business, coupons = [] }) {
             <span>Registro Histórico de Canjes</span>
           </h3>
           <span className="text-[10px] text-gray-400">
-            Solo verificación
+            {filteredLogs.length} {filteredLogs.length === 1 ? 'registro' : 'registros'}
           </span>
         </div>
 
         <div className="space-y-2">
-          {allLogs.length === 0 ? (
+          {filteredLogs.length === 0 ? (
             <p className="text-xs text-gray-500 text-center py-3">
-              Aún no hay canjes verificados en este comercio.
+              No hay canjes verificados en este comercio para el período seleccionado.
             </p>
           ) : (
-            allLogs.map((log, idx) => (
+            filteredLogs.map((log, idx) => (
               <div
                 key={log.id || idx}
                 className="flex items-center justify-between p-3 rounded-2xl bg-[#0B0B0E] border border-white/5 text-xs"
