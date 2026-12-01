@@ -1,7 +1,7 @@
 import React from 'react';
 import { Compass, Ticket, MapPin, Heart, ArrowRight, Sparkles } from 'lucide-react';
 
-export default function OnboardingLanding({ onStartExploring }) {
+export default function OnboardingLanding({ onStartExploring, canInstallPwa = false }) {
   const benefits = [
     {
       id: 'discover',
@@ -104,7 +104,7 @@ export default function OnboardingLanding({ onStartExploring }) {
           onClick={onStartExploring}
           className="w-full py-4 rounded-2xl bg-gold-gradient text-[#0B0B0E] font-bold text-sm tracking-wide uppercase shadow-gold-glow hover:brightness-105 active:scale-[0.99] transition-all flex items-center justify-center gap-2 cursor-pointer"
         >
-          <span>Descargar y registrarse</span>
+          <span>{canInstallPwa ? 'Instalar App y registrarse' : 'Descargar y registrarse'}</span>
           <ArrowRight className="w-4 h-4 stroke-[2.5]" />
         </button>
 

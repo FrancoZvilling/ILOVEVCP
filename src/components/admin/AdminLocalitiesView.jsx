@@ -12,8 +12,12 @@ import {
   Store,
   Globe,
   Navigation,
-  Sparkles
+  Sparkles,
+  QrCode,
+  Copy,
+  ExternalLink
 } from 'lucide-react';
+import { QRCodeSVG } from 'qrcode.react';
 
 const PRESET_ARG_CITIES = [
   {
@@ -65,6 +69,7 @@ export default function AdminLocalitiesView({
   const [editingId, setEditingId] = useState(null);
   const [editDraft, setEditDraft] = useState({});
   const [toastMessage, setToastMessage] = useState(null);
+  const [qrModalLocality, setQrModalLocality] = useState(null);
 
   // Estado formulario nueva localidad
   const [newCity, setNewCity] = useState({
@@ -566,13 +571,108 @@ export default function AdminLocalitiesView({
                   className="py-2 px-3 rounded-xl bg-[#1D1D24] border border-white/10 hover:border-gold-border text-[11px] font-semibold text-gray-200 flex items-center justify-center gap-1.5 transition-all cursor-pointer"
                 >
                   <Edit3 className="w-3.5 h-3.5 text-[#E5C07B]" />
-                  <span>{isEditing ? 'Cerrar' : 'Editar Radio'}</span>
+                  <span>{isEditing ? 'Cerrar' : 'Radio'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setQrModalLocality(loc)}
+                  className="py-2 px-3 rounded-xl bg-[#221D12] border border-[#D4AF37]/40 hover:border-[#D4AF37] text-[11px] font-bold text-[#F5D77F] flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                  title="Ver QR Maestro de Cartelería Física"
+                >
+                  <QrCode className="w-3.5 h-3.5 text-[#F5D77F]" />
+                  <span>QR Cartel</span>
                 </button>
               </div>
             </div>
           );
         })}
       </div>
+
+      {/* Modal: QR Maestro de Cartelería Física con Deep Link (Sección 3 del Plan) */}
+      {qrModalLocality && (
+        <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-5 animate-fadeIn">
+          <div className="relative w-full max-w-sm rounded-3xl bg-gradient-to-b from-[#1A1812] via-[#141418] to-[#0E0E12] border border-[#D4AF37]/60 p-5 shadow-[0_20px_50px_rgba(0,0,0,0.9)] space-y-4 text-center">
+            <button
+              type="button"
+              onClick={() => setQrModalLocality(null)}
+              className="absolute top-4 right-4 w-8 h-8 rounded-full bg-white/5 hover:bg-white/10 flex items-center justify-center text-gray-400 hover:text-white cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="space-y-1">
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#D4AF37]/15 border border-[#D4AF37]/30 text-[#F5D77F] text-[10px] font-bold uppercase tracking-widest">
+                <QrCode className="w-3 h-3" />
+                CARTELERÍA FÍSICA • DEEP LINK
+              </span>
+              <h3 className="font-serif text-xl font-bold text-white">
+                I LOVE {qrModalLocality.nombre.toUpperCase()}
+              </h3>
+              <p className="text-[11px] text-gray-300 leading-relaxed">
+                Si el turista ya instaló la PWA, abre directamente la guía en{' '}
+                <strong className="text-[#F5D77F]">{qrModalLocality.nombre}</strong>. Si es nuevo, lo lleva al Onboarding inicial.
+              </p>
+            </div>
+
+            {/* Código QR Oficial para Imprimir en Cartelería / Acrílicos de Mostrador */}
+            <div className="mx-auto w-48 h-48 rounded-3xl bg-white p-3.5 shadow-[0_0_30px_rgba(212,175,55,0.35)] flex items-center justify-center">
+              <QRCodeSVG
+                value={`${window.location.origin}/?qr=maestro&zona=${qrModalLocality.id}`}
+                size={164}
+                bgColor="#FFFFFF"
+                fgColor="#0B0B0E"
+                level="H"
+              />
+            </div>
+
+            {/* URL del Deep Link */}
+            <div className="px-3 py-2 rounded-xl bg-[#0B0B0E] border border-white/10 text-[10px] font-mono text-[#E5C07B] truncate">
+              {`${window.location.origin}/?qr=maestro&zona=${qrModalLocality.id}`}
+            </div>
+
+            {/* Botones de Acción y Simulación de Deep Link */}
+            <div className="space-y-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  const url = `${window.location.origin}/?qr=maestro&zona=${qrModalLocality.id}`;
+                  navigator.clipboard?.writeText(url);
+                  showToast('Deep Link de cartelería copiado al portapapeles');
+                }}
+                className="w-full py-3 rounded-xl bg-gold-gradient text-[#0B0B0E] text-xs font-extrabold uppercase tracking-wider flex items-center justify-center gap-1.5 shadow-gold-glow/30 cursor-pointer"
+              >
+                <Copy className="w-3.5 h-3.5" />
+                <span>Copiar Deep Link Oficial</span>
+              </button>
+
+              <div className="grid grid-cols-2 gap-2">
+                <a
+                  href={`/?qr=maestro&zona=${qrModalLocality.id}&nuevo=1`}
+                  className="py-2.5 px-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-[10px] font-semibold text-gray-200 flex items-center justify-center gap-1 transition-colors"
+                >
+                  <ExternalLink className="w-3 h-3 text-[#E5C07B]" />
+                  <span>Probar Turista Nuevo</span>
+                </a>
+                <a
+                  href={`/?qr=maestro&zona=${qrModalLocality.id}`}
+                  onClick={() => {
+                    try {
+                      localStorage.setItem('ilove_pwa_installed', 'true');
+                    } catch {
+                      // ignore
+                    }
+                  }}
+                  className="py-2.5 px-2 rounded-xl bg-[#221D12] hover:bg-[#2C2517] border border-[#D4AF37]/40 text-[10px] font-bold text-[#F5D77F] flex items-center justify-center gap-1 transition-colors"
+                >
+                  <ExternalLink className="w-3 h-3 text-[#F5D77F]" />
+                  <span>Probar Usuario PWA</span>
+                </a>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -7,10 +7,31 @@ yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
 
+# Dependencias y compilación
 node_modules
 dist
 dist-ssr
+
+# 🔒 SEGURIDAD: Variables de entorno y secretos (NUNCA subir a Git)
+.env
+.env.local
+.env.development
+.env.production
+.env.staging
+.env.test
+.env.*
+!.env.example
 *.local
+
+# Certificados, llaves privadas y backups de base de datos
+*.pem
+*.key
+*.cert
+*.crt
+*.p12
+*.sql.gz
+*.dump
+.supabase/
 
 # Editor directories and files
 .vscode/*

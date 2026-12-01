@@ -1,0 +1,541 @@
+import { supabase, isSupabaseConfigured } from '../lib/supabaseClient';
+
+/**
+ * Mapeadores de filas SQL (snake_case) al modelo React del Frontend (camelCase)
+ */
+function mapLocalityRow(row) {
+  return {
+    id: row.id,
+    nombre: row.nombre,
+    subtitulo: row.subtitulo || row.provincia || 'Argentina',
+    provincia: row.provincia || 'Argentina',
+    distanciaKm: Number(row.distancia_km ?? 0),
+    latCentro: Number(row.lat_centro ?? -31.4241),
+    lngCentro: Number(row.lng_centro ?? -64.4978),
+    radioKm: Number(row.radio_km ?? 15),
+    activa: row.activa !== false
+  };
+}
+
+function mapBusinessRow(row, mainPromo = null) {
+  const hasSuggestedLoc = Boolean(row.propuesta_nueva_localidad);
+  const hasSuggestedCat = Boolean(row.propuesta_nuevo_rubro);
+
+  return {
+    id: row.id,
+    ownerId: row.owner_id || null,
+    localidadId: row.localidad_id || 'carlos-paz',
+    localidadNombre: hasSuggestedLoc
+      ? `${row.propuesta_nueva_localidad?.nombre || ''}, ${row.propuesta_nueva_localidad?.provincia || ''}`
+      : row.localidad_id,
+    isNewLocalitySuggested: hasSuggestedLoc,
+    suggestedLocalityData: row.propuesta_nueva_localidad || null,
+    categoriaId: row.categoria_id || 'gastronomia',
+    categoriaNombre: hasSuggestedCat ? row.propuesta_nuevo_rubro : row.categoria_id,
+    isNewCategorySuggested: hasSuggestedCat,
+    nombre: row.nombre,
+    eslogan: row.eslogan || 'Comercio Adherido',
+    descripcion: row.descripcion || '',
+    esPremium: Boolean(row.es_destacado), // "★ Comercio Destacado"
+    estado: row.estado || 'aprobado',
+    rating: Number(row.rating_promedio ?? 5.0),
+    reviewsCount: Number(row.total_resenas ?? 0),
+    direccion: row.direccion || '',
+    horario: row.horario || 'Consultar horarios',
+    distancia: row.distancia_texto || `${row.distancia_km ?? 0.5} km`,
+    distanciaKm: Number(row.distancia_km ?? 0.5),
+    whatsapp: row.whatsapp_publico || '',
+    mapsLink: row.maps_link || '',
+    coordenadas: {
+      lat: Number(row.lat ?? -31.4225),
+      lng: Number(row.lng ?? -64.4990)
+    },
+    fotos: Array.isArray(row.fotos_webp) && row.fotos_webp.length > 0
+      ? row.fotos_webp
+      : ['https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?auto=format&fit=crop&w=800&q=80'],
+    promocionPrincipal: mainPromo
+      ? {
+          titulo: mainPromo.titulo,
+          validez: mainPromo.validez,
+          condicion: mainPromo.condiciones,
+          descuento: mainPromo.descuento,
+          codigo: mainPromo.codigo
+        }
+      : null,
+    fechaSolicitud: row.created_at
+      ? new Date(row.created_at).toLocaleDateString('es-AR')
+      : 'Reciente'
+  };
+}
+
+function mapPromotionRow(row, comercioNombre = '', redemptionsForPromo = [], isSaved = false) {
+  return {
+    id: row.id,
+    localidadId: row.localidad_id || 'carlos-paz',
+    comercioId: row.comercio_id,
+    comercioNombre: comercioNombre || 'Comercio Adherido',
+    categoria: row.categoria_label || 'Gastronomía',
+    titulo: row.titulo,
+    descuento: row.descuento,
+    codigo: row.codigo,
+    imagen:
+      row.imagen_webp ||
+      'https://images.unsplash.com/photo-1544025162-d76694265947?auto=format&fit=crop&w=800&q=80',
+    validez: row.validez || 'Válido todos los días',
+    condiciones: row.condiciones || 'Presentando el QR en mostrador.',
+    activa: row.activa !== false,
+    guardado: isSaved,
+    vecesUsado: Number(row.veces_usado ?? redemptionsForPromo.length),
+    historialCanjes: redemptionsForPromo.map((canje) => ({
+      id: canje.id,
+      fecha: canje.fecha_canje
+        ? new Date(canje.fecha_canje).toLocaleString('es-AR', {
+            day: '2-digit',
+            month: '2-digit',
+            year: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit'
+          }) + ' hs'
+        : 'Reciente',
+      comercio: comercioNombre || 'Comercio',
+      turista: canje.turista_alias || 'Turista Verificado',
+      descuento: canje.descuento_aplicado || row.descuento
+    }))
+  };
+}
+
+function mapEventRow(row) {
+  return {
+    id: row.id,
+    localidadId: row.localidad_id || 'carlos-paz',
+    titulo: row.titulo,
+    subtitulo: row.subtitulo || '',
+    categoria: row.categoria || 'musica',
+    categoriaLabel: row.categoria_label || 'Música & Festivales',
+    fecha: row.fecha_texto || 'Próximamente',
+    fechaCorta: {
+      dia: row.dia_corto || '15',
+      mes: row.mes_corto || 'NOV'
+    },
+    hora: row.hora || '20:00 hs',
+    lugar: row.lugar || '',
+    direccion: row.direccion || '',
+    coordenadas: {
+      lat: Number(row.lat ?? -31.4215),
+      lng: Number(row.lng ?? -64.4985)
+    },
+    esDestacado: Boolean(row.es_destacado),
+    esGratuito: Boolean(row.es_gratuito),
+    precioLabel: row.precio_label || 'Entrada Libre y Gratuita',
+    organizador: row.organizador || 'Secretaría de Turismo y Cultura',
+    descripcion: row.descripcion || '',
+    imagen:
+      row.imagen_webp ||
+      'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?auto=format&fit=crop&w=1000&q=80',
+    tags: Array.isArray(row.tags) ? row.tags : [],
+    activo: row.activo !== false
+  };
+}
+
+function mapReviewRow(row) {
+  return {
+    id: row.id,
+    comercioId: row.comercio_id,
+    autor: row.autor_alias || 'Turista',
+    inicial: row.inicial || 'T',
+    inicialBg: row.inicial_bg || 'bg-[#E5C07B] text-[#0B0B0E]',
+    rating: Number(row.rating ?? 5),
+    fecha: row.created_at
+      ? new Date(row.created_at).toLocaleDateString('es-AR')
+      : 'Reciente',
+    comentario: row.comentario || '',
+    likes: Number(row.likes ?? 0)
+  };
+}
+
+/**
+ * Carga inicial paralela de todas las entidades desde Supabase (Pasos 6.2, 6.3 y 6.4)
+ */
+export async function fetchAllDatabaseState() {
+  if (!isSupabaseConfigured || !supabase) return null;
+
+  try {
+    const [
+      locRes,
+      bizRes,
+      promoRes,
+      canjesRes,
+      evtRes,
+      revRes,
+      sessionRes
+    ] = await Promise.all([
+      supabase.from('localidades').select('*').order('distancia_km', { ascending: true }),
+      supabase.from('comercios').select('*').order('es_destacado', { ascending: false }),
+      supabase.from('promociones').select('*').order('created_at', { ascending: false }),
+      supabase.from('cupones_canjes').select('*').order('fecha_canje', { ascending: false }),
+      supabase.from('eventos_municipales').select('*').order('es_destacado', { ascending: false }),
+      supabase.from('resenas').select('*').order('created_at', { ascending: false }),
+      supabase.auth.getSession()
+    ]);
+
+    // Si las tablas aún no fueron creadas en el proyecto Supabase, devolvemos null para conservar el fallback
+    if (locRes.error || bizRes.error) {
+      return null;
+    }
+
+    const userId = sessionRes?.data?.session?.user?.id || null;
+    let savedRows = [];
+    if (userId) {
+      const savedRes = await supabase
+        .from('guardados_usuario')
+        .select('tipo, referencia_id')
+        .eq('usuario_id', userId);
+      if (!savedRes.error && savedRes.data) {
+        savedRows = savedRes.data;
+      }
+    }
+
+    const savedBizIds = savedRows
+      .filter((s) => s.tipo === 'comercio')
+      .map((s) => s.referencia_id);
+    const savedEvtIds = savedRows
+      .filter((s) => s.tipo === 'evento')
+      .map((s) => s.referencia_id);
+    const savedPromoIds = savedRows
+      .filter((s) => s.tipo === 'promocion')
+      .map((s) => s.referencia_id);
+
+    const promoRows = promoRes.data || [];
+    const canjesRows = canjesRes.data || [];
+    const bizRows = bizRes.data || [];
+
+    const approvedOrPausedBiz = [];
+    const pendingBiz = [];
+
+    bizRows.forEach((bRow) => {
+      const mainPromo =
+        promoRows.find((p) => p.comercio_id === bRow.id && p.activa !== false) || null;
+      const mapped = mapBusinessRow(bRow, mainPromo);
+      if (bRow.estado === 'pendiente') {
+        pendingBiz.push(mapped);
+      } else if (bRow.estado !== 'rechazado') {
+        approvedOrPausedBiz.push(mapped);
+      }
+    });
+
+    const mappedCoupons = promoRows.map((pRow) => {
+      const parentBiz = bizRows.find((b) => b.id === pRow.comercio_id);
+      const redemptions = canjesRows.filter((c) => c.promocion_id === pRow.id);
+      return mapPromotionRow(
+        pRow,
+        parentBiz?.nombre,
+        redemptions,
+        savedPromoIds.includes(pRow.id)
+      );
+    });
+
+    return {
+      localities: (locRes.data || []).map(mapLocalityRow),
+      businesses: approvedOrPausedBiz,
+      pendingBusinesses: pendingBiz,
+      coupons: mappedCoupons,
+      events: (evtRes.data || []).map(mapEventRow),
+      reviews: (revRes.data || []).map(mapReviewRow),
+      savedBusinessIds: savedBizIds.length > 0 ? savedBizIds : null,
+      savedEventIds: savedEvtIds.length > 0 ? savedEvtIds : null
+    };
+  } catch (err) {
+    console.warn('[Database] Usando estado local mientras se configura Supabase:', err.message);
+    return null;
+  }
+}
+
+/* ============================================================================
+   PASO 6.2: OPERACIONES DEL TURISTA EN SUPABASE
+   ============================================================================ */
+
+export async function syncToggleUserSavedInDb(tipo, referenciaId, isCurrentlySaved) {
+  if (!isSupabaseConfigured || !supabase) return;
+  const { data: sessionData } = await supabase.auth.getSession();
+  const userId = sessionData?.session?.user?.id;
+  if (!userId) return;
+
+  if (isCurrentlySaved) {
+    await supabase
+      .from('guardados_usuario')
+      .delete()
+      .match({ usuario_id: userId, tipo, referencia_id: referenciaId });
+  } else {
+    await supabase.from('guardados_usuario').upsert({
+      usuario_id: userId,
+      tipo,
+      referencia_id: referenciaId
+    });
+  }
+}
+
+export async function createReviewInDb(businessId, reviewObj) {
+  if (!isSupabaseConfigured || !supabase) return;
+  const { data: sessionData } = await supabase.auth.getSession();
+  const userId = sessionData?.session?.user?.id || null;
+
+  await supabase.from('resenas').insert({
+    id: reviewObj.id,
+    comercio_id: businessId,
+    usuario_id: userId,
+    autor_alias: reviewObj.autor,
+    inicial: reviewObj.inicial,
+    inicial_bg: reviewObj.inicialBg,
+    rating: Number(reviewObj.rating),
+    comentario: reviewObj.comentario,
+    likes: 0
+  });
+}
+
+/* ============================================================================
+   PASO 6.3: OPERACIONES DEL COMERCIANTE EN SUPABASE (Y RPC DE CANJE QR)
+   ============================================================================ */
+
+export async function registerPendingBusinessInDb(newBiz) {
+  if (!isSupabaseConfigured || !supabase) return;
+  const { data: sessionData } = await supabase.auth.getSession();
+  const userId = sessionData?.session?.user?.id || null;
+
+  await supabase.from('comercios').insert({
+    id: newBiz.id,
+    owner_id: userId,
+    localidad_id: newBiz.isNewLocalitySuggested ? 'carlos-paz' : newBiz.localidadId,
+    categoria_id: newBiz.isNewCategorySuggested ? 'experiencias' : newBiz.categoriaId,
+    nombre: newBiz.nombre,
+    eslogan: newBiz.eslogan,
+    descripcion: newBiz.descripcion || '',
+    direccion: newBiz.direccion,
+    horario: newBiz.horario,
+    whatsapp_publico: newBiz.whatsapp,
+    maps_link: newBiz.mapsLink || '',
+    lat: Number(newBiz.coordenadas?.lat ?? -31.4225),
+    lng: Number(newBiz.coordenadas?.lng ?? -64.4990),
+    distancia_texto: newBiz.distancia || 'En la zona',
+    distancia_km: Number(newBiz.distanciaKm ?? 0.5),
+    fotos_webp: Array.isArray(newBiz.fotos) ? newBiz.fotos : [],
+    es_destacado: false,
+    estado: 'pendiente',
+    propuesta_nueva_localidad: newBiz.isNewLocalitySuggested
+      ? newBiz.suggestedLocalityData
+      : null,
+    propuesta_nuevo_rubro: newBiz.isNewCategorySuggested
+      ? newBiz.categoriaNombre
+      : null
+  });
+}
+
+export async function redeemCouponViaRpc(couponCodeOrId, comercioId = null) {
+  if (!isSupabaseConfigured || !supabase) return null;
+
+  const { data, error } = await supabase.rpc('redeem_coupon_qr', {
+    p_codigo: couponCodeOrId,
+    p_comercio_id: comercioId,
+    p_turista_alias: 'Turista Verificado'
+  });
+
+  if (error) {
+    console.warn('[RPC redeem_coupon_qr]', error.message);
+    return null;
+  }
+  return data;
+}
+
+export async function createPromotionInDb(newCoupon) {
+  if (!isSupabaseConfigured || !supabase) return;
+
+  await supabase.from('promociones').insert({
+    id: newCoupon.id,
+    comercio_id: newCoupon.comercioId,
+    localidad_id: newCoupon.localidadId || 'carlos-paz',
+    categoria_label: newCoupon.categoria || 'Gastronomía',
+    titulo: newCoupon.titulo,
+    descuento: newCoupon.descuento,
+    codigo: newCoupon.codigo,
+    imagen_webp: newCoupon.imagen || '',
+    validez: newCoupon.validez || 'Válido todos los días',
+    condiciones: newCoupon.condiciones || 'Presentando el QR en mostrador.',
+    es_principal: true,
+    activa: true,
+    veces_usado: 0
+  });
+}
+
+export async function togglePromotionActiveInDb(couponId, nextActive) {
+  if (!isSupabaseConfigured || !supabase) return;
+  await supabase
+    .from('promociones')
+    .update({ activa: nextActive })
+    .eq('id', couponId);
+}
+
+export async function updateBusinessFieldsInDb(businessId, updatedFields) {
+  if (!isSupabaseConfigured || !supabase) return;
+
+  const sqlPayload = {};
+  if (updatedFields.nombre !== undefined) sqlPayload.nombre = updatedFields.nombre;
+  if (updatedFields.eslogan !== undefined) sqlPayload.eslogan = updatedFields.eslogan;
+  if (updatedFields.direccion !== undefined) sqlPayload.direccion = updatedFields.direccion;
+  if (updatedFields.horario !== undefined) sqlPayload.horario = updatedFields.horario;
+  if (updatedFields.whatsapp !== undefined) sqlPayload.whatsapp_publico = updatedFields.whatsapp;
+  if (updatedFields.localidadId !== undefined) sqlPayload.localidad_id = updatedFields.localidadId;
+  if (updatedFields.categoriaId !== undefined) sqlPayload.categoria_id = updatedFields.categoriaId;
+
+  if (Object.keys(sqlPayload).length > 0) {
+    await supabase.from('comercios').update(sqlPayload).eq('id', businessId);
+  }
+}
+
+/* ============================================================================
+   PASO 6.4: OPERACIONES DEL ADMINISTRADOR GENERAL EN SUPABASE
+   ============================================================================ */
+
+export async function approvePendingBusinessInDb(pendingBiz, finalLocalidadId, finalCategoriaId, markAsFeatured, newLocalityToInsert = null) {
+  if (!isSupabaseConfigured || !supabase) return;
+
+  if (newLocalityToInsert) {
+    await supabase.from('localidades').upsert({
+      id: newLocalityToInsert.id,
+      nombre: newLocalityToInsert.nombre,
+      subtitulo: newLocalityToInsert.subtitulo,
+      provincia: newLocalityToInsert.provincia,
+      distancia_km: newLocalityToInsert.distanciaKm,
+      lat_centro: newLocalityToInsert.latCentro,
+      lng_centro: newLocalityToInsert.lngCentro,
+      radio_km: newLocalityToInsert.radioKm,
+      activa: true
+    });
+  }
+
+  await supabase
+    .from('comercios')
+    .update({
+      localidad_id: finalLocalidadId,
+      categoria_id: finalCategoriaId,
+      es_destacado: Boolean(markAsFeatured),
+      estado: 'aprobado'
+    })
+    .eq('id', pendingBiz.id);
+
+  // Si el comercio aprobado pertenece a un usuario con rol 'tourist',
+  // el Admin lo promueve automáticamente a rol 'merchant' para habilitar su Panel de Mostrador.
+  if (pendingBiz.ownerId) {
+    await supabase
+      .from('profiles')
+      .update({ rol: 'merchant' })
+      .eq('id', pendingBiz.ownerId)
+      .eq('rol', 'tourist');
+  }
+}
+
+export async function rejectPendingBusinessInDb(pendingId) {
+  if (!isSupabaseConfigured || !supabase) return;
+  await supabase
+    .from('comercios')
+    .update({ estado: 'rechazado' })
+    .eq('id', pendingId);
+}
+
+export async function toggleFeaturedBusinessInDb(businessId, nextFeatured) {
+  if (!isSupabaseConfigured || !supabase) return;
+  await supabase
+    .from('comercios')
+    .update({ es_destacado: nextFeatured })
+    .eq('id', businessId);
+}
+
+export async function togglePauseBusinessInDb(businessId, nextEstado) {
+  if (!isSupabaseConfigured || !supabase) return;
+  await supabase
+    .from('comercios')
+    .update({ estado: nextEstado })
+    .eq('id', businessId);
+}
+
+export async function createLocalityInDb(newLoc) {
+  if (!isSupabaseConfigured || !supabase) return;
+  await supabase.from('localidades').upsert({
+    id: newLoc.id,
+    nombre: newLoc.nombre,
+    subtitulo: newLoc.subtitulo,
+    provincia: newLoc.provincia,
+    distancia_km: Number(newLoc.distanciaKm ?? 50),
+    lat_centro: Number(newLoc.latCentro),
+    lng_centro: Number(newLoc.lngCentro),
+    radio_km: Number(newLoc.radioKm ?? 15),
+    activa: Boolean(newLoc.activa)
+  });
+}
+
+export async function updateLocalityInDb(locId, updatedFields) {
+  if (!isSupabaseConfigured || !supabase) return;
+  const sqlPayload = {};
+  if (updatedFields.nombre !== undefined) sqlPayload.nombre = updatedFields.nombre;
+  if (updatedFields.subtitulo !== undefined) sqlPayload.subtitulo = updatedFields.subtitulo;
+  if (updatedFields.provincia !== undefined) sqlPayload.provincia = updatedFields.provincia;
+  if (updatedFields.radioKm !== undefined) sqlPayload.radio_km = Number(updatedFields.radioKm);
+  if (updatedFields.latCentro !== undefined) sqlPayload.lat_centro = Number(updatedFields.latCentro);
+  if (updatedFields.lngCentro !== undefined) sqlPayload.lng_centro = Number(updatedFields.lngCentro);
+
+  if (Object.keys(sqlPayload).length > 0) {
+    await supabase.from('localidades').update(sqlPayload).eq('id', locId);
+  }
+}
+
+export async function toggleLocalityActiveInDb(locId, nextActiva) {
+  if (!isSupabaseConfigured || !supabase) return;
+  await supabase.from('localidades').update({ activa: nextActiva }).eq('id', locId);
+}
+
+export async function createEventInDb(newEvt) {
+  if (!isSupabaseConfigured || !supabase) return;
+  await supabase.from('eventos_municipales').insert({
+    id: newEvt.id,
+    localidad_id: newEvt.localidadId || 'carlos-paz',
+    titulo: newEvt.titulo,
+    subtitulo: newEvt.subtitulo || '',
+    categoria: newEvt.categoria || 'musica',
+    categoria_label: newEvt.categoriaLabel || 'Música & Festivales',
+    fecha_texto: newEvt.fecha,
+    dia_corto: newEvt.fechaCorta?.dia || '15',
+    mes_corto: newEvt.fechaCorta?.mes || 'NOV',
+    hora: newEvt.hora,
+    lugar: newEvt.lugar,
+    direccion: newEvt.direccion || '',
+    lat: Number(newEvt.coordenadas?.lat ?? -31.4215),
+    lng: Number(newEvt.coordenadas?.lng ?? -64.4985),
+    es_destacado: Boolean(newEvt.esDestacado),
+    es_gratuito: Boolean(newEvt.esGratuito),
+    precio_label: newEvt.precioLabel,
+    organizador: newEvt.organizador,
+    descripcion: newEvt.descripcion,
+    imagen_webp: newEvt.imagen,
+    tags: Array.isArray(newEvt.tags) ? newEvt.tags : [],
+    activo: true
+  });
+}
+
+export async function toggleEventFeaturedInDb(evtId, nextFeatured) {
+  if (!isSupabaseConfigured || !supabase) return;
+  await supabase
+    .from('eventos_municipales')
+    .update({ es_destacado: nextFeatured })
+    .eq('id', evtId);
+}
+
+export async function toggleEventActiveInDb(evtId, nextActivo) {
+  if (!isSupabaseConfigured || !supabase) return;
+  await supabase
+    .from('eventos_municipales')
+    .update({ activo: nextActivo })
+    .eq('id', evtId);
+}
+
+export async function deleteEventInDb(evtId) {
+  if (!isSupabaseConfigured || !supabase) return;
+  await supabase.from('eventos_municipales').delete().eq('id', evtId);
+}

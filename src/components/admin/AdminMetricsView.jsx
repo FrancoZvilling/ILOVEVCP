@@ -21,59 +21,6 @@ import {
   Inbox
 } from 'lucide-react';
 
-// Base histórica simulada por comercio para enriquecer los datos en tiempo real
-const STORE_BASELINE_METRICS = {
-  'resto-lago': {
-    monthCanjesBase: 140,
-    weekCanjesBase: 32,
-    todayCanjesBase: 4,
-    vistasMonth: 3280,
-    comoLlegarMonth: 890,
-    whatsappMonth: 245,
-    guardadosMonth: 430,
-    extraHistory: [
-      { id: 'h-rl-1', cliente: 'María Gómez', fecha: 'Ayer - 22:10 hs', descuento: '20% OFF', titulo: '20% OFF en Gastronomía', codigo: 'LAGO-20-8912' },
-      { id: 'h-rl-2', cliente: 'Carlos Méndez', fecha: 'Ayer - 20:45 hs', descuento: '20% OFF', titulo: '20% OFF en Gastronomía', codigo: 'LAGO-20-8912' }
-    ]
-  },
-  'las-olivas': {
-    monthCanjesBase: 95,
-    weekCanjesBase: 23,
-    todayCanjesBase: 3,
-    vistasMonth: 2190,
-    comoLlegarMonth: 610,
-    whatsappMonth: 178,
-    guardadosMonth: 295,
-    extraHistory: [
-      { id: 'h-lo-1', cliente: 'Sofía Peralta', fecha: 'Ayer - 21:30 hs', descuento: '30% OFF', titulo: '30% OFF en Pizzas a la Leña', codigo: 'OLIVAS-30-7421' }
-    ]
-  },
-  'spa-relax': {
-    monthCanjesBase: 64,
-    weekCanjesBase: 16,
-    todayCanjesBase: 2,
-    vistasMonth: 1740,
-    comoLlegarMonth: 420,
-    whatsappMonth: 195,
-    guardadosMonth: 310,
-    extraHistory: [
-      { id: 'h-sr-1', cliente: 'Valeria Rossi', fecha: '04/11/2026 - 16:00 hs', descuento: '2x1', titulo: '2x1 en Circuito Hídrico', codigo: 'SPA-2X1-9931' }
-    ]
-  },
-  'kayak-lago': {
-    monthCanjesBase: 41,
-    weekCanjesBase: 11,
-    todayCanjesBase: 1,
-    vistasMonth: 1260,
-    comoLlegarMonth: 340,
-    whatsappMonth: 112,
-    guardadosMonth: 175,
-    extraHistory: [
-      { id: 'h-kl-1', cliente: 'Martín Acosta', fecha: '02/11/2026 - 11:20 hs', descuento: '20% OFF', titulo: '20% OFF en Paseo Guiado', codigo: 'KAYAK-20-4102' }
-    ]
-  }
-};
-
 export default function AdminMetricsView({
   businesses = [],
   pendingBusinesses = [],
@@ -88,14 +35,6 @@ export default function AdminMetricsView({
   const [inspectedBusiness, setInspectedBusiness] = useState(null);
   const [copiedReport, setCopiedReport] = useState(false);
 
-  // Multiplicador de escala según período para vistas y rutas
-  const periodFactor = {
-    today: 0.05,
-    week: 0.26,
-    month: 1,
-    all: 3.4
-  }[period];
-
   const periodLabels = {
     today: 'Hoy',
     week: 'Últimos 7 días',
@@ -103,42 +42,24 @@ export default function AdminMetricsView({
     all: 'Histórico total'
   };
 
-  // Cálculo enriquecido de métricas por cada comercio específico
+  // Cálculo 100% real de métricas por cada comercio específico (sin datos hardcodeados)
   const enrichedBusinesses = businesses.map((biz) => {
     const storeCoupons = coupons.filter((c) => c.comercioId === biz.id);
-    const liveCouponsUsed = storeCoupons.reduce((acc, c) => acc + (c.vecesUsado || 0), 0);
-    const baseline = STORE_BASELINE_METRICS[biz.id] || {
-      monthCanjesBase: 0,
-      weekCanjesBase: 0,
-      todayCanjesBase: 0,
-      vistasMonth: 120,
-      comoLlegarMonth: 35,
-      whatsappMonth: 14,
-      guardadosMonth: 18,
-      extraHistory: []
-    };
+    const liveCouponsUsed = storeCoupons.reduce((acc, c) => acc + Number(c.vecesUsado || 0), 0);
 
-    const baseCanjesForPeriod =
-      period === 'today'
-        ? baseline.todayCanjesBase
-        : period === 'week'
-        ? baseline.weekCanjesBase
-        : period === 'month'
-        ? baseline.monthCanjesBase
-        : Math.round(baseline.monthCanjesBase * 3.4);
+    const totalCanjesStore = liveCouponsUsed;
+    const vistas = Number(biz.vistasPerfil || 0);
+    const comoLlegar = Number(biz.clicsRutaMapa || 0);
+    const whatsapp = Number(biz.clicsWhatsapp || 0);
+    const guardados = Number(biz.guardadosCount || 0);
+    const conversionPct =
+      vistas > 0 ? Math.min(100, (totalCanjesStore / vistas) * 100).toFixed(1) : '0.0';
 
-    const totalCanjesStore = baseCanjesForPeriod + liveCouponsUsed;
-    const vistas = Math.max(1, Math.round(baseline.vistasMonth * periodFactor));
-    const comoLlegar = Math.max(0, Math.round(baseline.comoLlegarMonth * periodFactor));
-    const whatsapp = Math.max(0, Math.round(baseline.whatsappMonth * periodFactor));
-    const guardados = Math.max(0, Math.round(baseline.guardadosMonth * periodFactor));
-    const conversionPct = Math.min(99, ((totalCanjesStore / vistas) * 100)).toFixed(1);
-
-    // Historial combinado (canjes en vivo + base del comercio)
+    // Historial real de canjes de este comercio
     const liveHistory = storeCoupons.flatMap((c) =>
       (c.historialCanjes || []).map((h) => ({
         ...h,
-        cliente: 'Juan Pérez',
+        cliente: h.turista || 'Turista Verificado',
         descuento: c.descuento,
         titulo: c.titulo,
         codigo: c.codigo,
@@ -156,7 +77,7 @@ export default function AdminMetricsView({
       whatsapp,
       guardados,
       conversionPct,
-      auditHistory: [...liveHistory, ...baseline.extraHistory]
+      auditHistory: liveHistory
     };
   }).sort((a, b) => b.totalCanjesStore - a.totalCanjesStore);
 
@@ -603,7 +524,20 @@ export default function AdminMetricsView({
 
             {/* Tarjetas de Seguimiento Individual por Comercio */}
             <div className="space-y-3">
-              {filteredStores.map((biz, index) => (
+              {filteredStores.length === 0 ? (
+                <div className="py-10 px-5 text-center bg-[#141418] border border-white/5 rounded-3xl space-y-2.5">
+                  <div className="w-11 h-11 rounded-full bg-[#D4AF37]/15 border border-[#D4AF37]/30 flex items-center justify-center text-[#E5C07B] mx-auto">
+                    <Store className="w-5 h-5" />
+                  </div>
+                  <h4 className="font-bold text-sm text-white">
+                    Aún no hay comercios activos para auditar
+                  </h4>
+                  <p className="text-xs text-gray-400 max-w-[250px] mx-auto leading-relaxed">
+                    Cuando registres y apruebes comercios en la plataforma, su seguimiento de cupones y visitas aparecerá acá.
+                  </p>
+                </div>
+              ) : (
+                filteredStores.map((biz, index) => (
                 <div
                   key={biz.id}
                   onClick={() => setInspectedBusiness(biz)}
@@ -673,7 +607,8 @@ export default function AdminMetricsView({
                     </div>
                   </div>
                 </div>
-              ))}
+              ))
+              )}
             </div>
           </section>
         </>

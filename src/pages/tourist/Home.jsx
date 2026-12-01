@@ -20,12 +20,16 @@ import { comerciosMock } from '../../data/mocks/comercios';
 import { eventosMock } from '../../data/mocks/eventos';
 import EventsFeed from '../../components/tourist/EventsFeed';
 
-export default function Home({ currentZone, allComercios = comerciosMock, allEvents = eventosMock, onOpenZoneSelector, onSelectBusiness, onSelectEvent }) {
+export default function Home({ currentZone, userName = '', allComercios = comerciosMock, allEvents = eventosMock, onOpenZoneSelector, onSelectBusiness, onSelectEvent }) {
   const [activeSection, setActiveSection] = useState('beneficios'); // 'beneficios' | 'eventos'
   const [selectedCategory, setSelectedCategory] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
 
-  const activeEventsCount = allEvents.filter((e) => e.activo !== false).length;
+  const firstName = (userName || '').trim().split(' ')[0];
+
+  const activeEventsCount = allEvents.filter(
+    (e) => e.activo !== false && (!currentZone?.id || e.localidadId === currentZone.id)
+  ).length;
 
   // Mapeo dinámico de íconos para categorías
   const getCategoryIcon = (iconName) => {
@@ -45,25 +49,32 @@ export default function Home({ currentZone, allComercios = comerciosMock, allEve
     }
   };
 
-  // Filtrado reactivo por categoría y búsqueda inteligente por texto
+  // Filtrado estricto por localidad activa, estado, categoría y búsqueda inteligente + orden por Destacado y Cercanía (km)
   const filteredComercios = allComercios
     .filter((c) => c.estado !== 'pausado')
+    .filter((c) => !currentZone?.id || c.localidadId === currentZone.id)
     .filter((comercio) => {
-    const matchesCategory = !selectedCategory || comercio.categoriaId === selectedCategory;
+      const matchesCategory = !selectedCategory || comercio.categoriaId === selectedCategory;
 
-    const query = searchQuery.trim().toLowerCase();
-    const matchesQuery = !query || (
-      comercio.nombre?.toLowerCase().includes(query) ||
-      comercio.eslogan?.toLowerCase().includes(query) ||
-      comercio.direccion?.toLowerCase().includes(query) ||
-      comercio.categoriaId?.toLowerCase().includes(query) ||
-      comercio.promocionPrincipal?.titulo?.toLowerCase().includes(query) ||
-      comercio.promocionPrincipal?.descuento?.toLowerCase().includes(query)
-    );
+      const query = searchQuery.trim().toLowerCase();
+      const matchesQuery = !query || (
+        comercio.nombre?.toLowerCase().includes(query) ||
+        comercio.eslogan?.toLowerCase().includes(query) ||
+        comercio.direccion?.toLowerCase().includes(query) ||
+        comercio.categoriaId?.toLowerCase().includes(query) ||
+        comercio.promocionPrincipal?.titulo?.toLowerCase().includes(query) ||
+        comercio.promocionPrincipal?.descuento?.toLowerCase().includes(query)
+      );
 
-    return matchesCategory && matchesQuery;
-  })
-  .sort((a, b) => (b.esPremium ? 1 : 0) - (a.esPremium ? 1 : 0));
+      return matchesCategory && matchesQuery;
+    })
+    .sort((a, b) => {
+      // 1° Prioridad comercial: Comercios Destacados arriba
+      const featuredDiff = (b.esPremium ? 1 : 0) - (a.esPremium ? 1 : 0);
+      if (featuredDiff !== 0) return featuredDiff;
+      // 2° Prioridad geográfica: Menor distancia en km desde el usuario
+      return (a.distanciaKm ?? 999) - (b.distanciaKm ?? 999);
+    });
 
   return (
     <div className="w-full min-h-screen bg-[#0B0B0E] text-[#F5F5F7] pb-24 overflow-x-hidden">
@@ -73,7 +84,8 @@ export default function Home({ currentZone, allComercios = comerciosMock, allEve
           <div>
             <span className="text-xs text-gray-400 font-medium block">Bienvenido</span>
             <h1 className="text-lg font-bold text-white flex items-center gap-1.5">
-              Hola, Juan <span className="inline-block animate-pulse">👋</span>
+              {firstName ? `Hola, ${firstName}` : '¡Hola!'}{' '}
+              <span className="inline-block animate-pulse">👋</span>
             </h1>
           </div>
 
@@ -247,13 +259,20 @@ export default function Home({ currentZone, allComercios = comerciosMock, allEve
               >
                 Limpiar filtros
               </button>
-            ) : (
+            ) : filteredComercios.length > 0 ? (
               <div className="flex items-center gap-1 text-[11px] text-gray-400">
                 <Star className="w-3.5 h-3.5 text-[#E5C07B] fill-[#E5C07B]" />
-                <span className="font-semibold text-white">4.8</span>
-                <span>(128 reseñas)</span>
+                <span className="font-semibold text-white">
+                  {(
+                    filteredComercios.reduce((acc, c) => acc + Number(c.rating || 5), 0) /
+                    filteredComercios.length
+                  ).toFixed(1)}
+                </span>
+                <span>
+                  ({filteredComercios.reduce((acc, c) => acc + Number(c.reviewsCount || 0), 0)} reseñas)
+                </span>
               </div>
-            )}
+            ) : null}
           </div>
 
           <div className="space-y-3.5">
@@ -263,21 +282,27 @@ export default function Home({ currentZone, allComercios = comerciosMock, allEve
                   <Search className="w-5 h-5" />
                 </div>
                 <h4 className="font-bold text-sm text-white">
-                  No se encontraron resultados
+                  {searchQuery || selectedCategory
+                    ? 'No se encontraron resultados'
+                    : `Aún no hay comercios cargados en ${currentZone?.nombre || 'esta zona'}`}
                 </h4>
-                <p className="text-xs text-gray-400 max-w-[240px] mx-auto leading-relaxed">
-                  No encontramos locales para "{searchQuery}". Probá con palabras como resto, pizza, kayak o spa.
+                <p className="text-xs text-gray-400 max-w-[250px] mx-auto leading-relaxed">
+                  {searchQuery || selectedCategory
+                    ? `No encontramos locales para los filtros seleccionados.`
+                    : 'Los comercios que se registren y sean aprobados desde el Panel de Administrador aparecerán acá.'}
                 </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSearchQuery('');
-                    setSelectedCategory(null);
-                  }}
-                  className="mt-2 px-4 py-2 rounded-xl bg-white/5 border border-white/10 text-xs font-semibold text-[#E5C07B] hover:bg-white/10 transition-colors cursor-pointer"
-                >
-                  Restablecer búsqueda
-                </button>
+                {(searchQuery || selectedCategory) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery('');
+                      setSelectedCategory(null);
+                    }}
+                    className="mt-2 px-4 py-2 rounded-xl bg-white/5 border border-white/10 text-xs font-semibold text-[#E5C07B] hover:bg-white/10 transition-colors cursor-pointer"
+                  >
+                    Restablecer búsqueda
+                  </button>
+                )}
               </div>
             ) : (
               filteredComercios.map((comercio) => (

@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import { localidadesMock } from '../../data/mocks/localidades';
 import { categoriasMock } from '../../data/mocks/categorias';
+import { uploadMultipleOptimizedWebpImages } from '../../services/storageService';
 
 const ARG_CITIES_PRESETS = {
   'mar del plata': { nombre: 'Mar del Plata', provincia: 'Buenos Aires', lat: -38.0055, lng: -57.5426 },
@@ -46,8 +47,10 @@ const DEMO_PHOTOS = [
 ];
 
 export default function BusinessRegisterView({ onBack, onCompleteRegistration }) {
-  const [step, setStep] = useState(1); // 1: Identidad | 2: Ubicación & Fotos | 3: Promoción | 4: Confirmación
+  const [step, setStep] = useState(1); // 1: Identidad | 2: Ubicación & Fotos | 3: Confirmación
   const [errorMsg, setErrorMsg] = useState('');
+  const [isOptimizingPhotos, setIsOptimizingPhotos] = useState(false);
+  const [photoStats, setPhotoStats] = useState({});
 
   // Estados específicos del Paso 2 (Hardcoded Mock)
   const [locationMethod, setLocationMethod] = useState('link'); // 'link' | 'pin'
@@ -145,16 +148,43 @@ export default function BusinessRegisterView({ onBack, onCompleteRegistration })
     setErrorMsg('');
   };
 
-  // Simulador de carga de fotos desde dispositivo (local object URLs)
-  const handleFileUpload = (e) => {
+  // Pipeline Real Client-Side: Redimensiona a HD (1280px) y convierte a .webp antes de subir
+  const handleFileUpload = async (e) => {
     const files = Array.from(e.target.files || []);
     if (files.length === 0) return;
-    const newUrls = files.map((file) => URL.createObjectURL(file));
-    setFormData((prev) => ({
-      ...prev,
-      fotos: [...prev.fotos, ...newUrls].slice(0, 4)
-    }));
+
+    setIsOptimizingPhotos(true);
     setErrorMsg('');
+
+    try {
+      const optimizedResults = await uploadMultipleOptimizedWebpImages(
+        files,
+        'comercios-fotos'
+      );
+      const newUrls = optimizedResults.map((item) => item.url);
+
+      const nextStats = { ...photoStats };
+      optimizedResults.forEach((item) => {
+        nextStats[item.url] = {
+          optimizedSizeKb: item.optimizedSizeKb,
+          originalSizeKb: item.originalSizeKb,
+          savingsPercent: item.savingsPercent,
+          width: item.width,
+          height: item.height
+        };
+      });
+      setPhotoStats(nextStats);
+
+      setFormData((prev) => ({
+        ...prev,
+        fotos: [...prev.fotos, ...newUrls].slice(0, 4)
+      }));
+    } catch {
+      setErrorMsg('No se pudo procesar una de las imágenes seleccionadas.');
+    } finally {
+      setIsOptimizingPhotos(false);
+      e.target.value = '';
+    }
   };
 
   const handleLoadDemoPhotos = () => {
@@ -857,8 +887,14 @@ export default function BusinessRegisterView({ onBack, onCompleteRegistration })
                         alt={`Foto ${idx + 1}`}
                         className="w-full h-full object-cover"
                       />
-                      <span className="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/75 text-[8px] font-bold text-emerald-400 border border-emerald-500/30">
-                        .WEBP HD
+                      <span className="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/80 text-[8px] font-bold text-emerald-400 border border-emerald-500/30">
+                        {photoStats[fotoUrl]
+                          ? `.WEBP HD • ${photoStats[fotoUrl].optimizedSizeKb} KB${
+                              photoStats[fotoUrl].savingsPercent > 0
+                                ? ` (-${photoStats[fotoUrl].savingsPercent}%)`
+                                : ''
+                            }`
+                          : '.WEBP HD'}
                       </span>
                       <button
                         type="button"
@@ -881,10 +917,12 @@ export default function BusinessRegisterView({ onBack, onCompleteRegistration })
                   </div>
                   <div>
                     <p className="text-xs font-semibold text-white">
-                      Subir fotos del local o productos
+                      {isOptimizingPhotos
+                        ? 'Optimizando y convirtiendo a .webp HD...'
+                        : 'Subir fotos reales desde tu dispositivo'}
                     </p>
                     <p className="text-[10px] text-gray-400 mt-0.5">
-                      Se optimizarán automáticamente a formato .webp HD
+                      Conversión automática Client-Side a .webp HD (máx 1280px)
                     </p>
                   </div>
                   <input

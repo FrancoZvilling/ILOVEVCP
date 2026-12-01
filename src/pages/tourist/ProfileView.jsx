@@ -17,14 +17,16 @@ import {
 
 export default function ProfileView({ 
   user = {
-    nombre: 'Juan Pérez',
-    email: 'juan.perez@correo.com',
-    telefono: '+54 9 3541 458912',
-    iniciales: 'JP',
-    zona: 'Carlos Paz'
+    nombre: '',
+    email: '',
+    telefono: '',
+    iniciales: 'TU',
+    zona: 'Carlos Paz',
+    rol: 'tourist'
   },
-  savedCount = 2,
-  redeemedCount = 3,
+  savedCount = 0,
+  redeemedCount = 0,
+  hasOwnedBusiness = false,
   onOpenSavedBusinesses,
   onOpenSecurity,
   onOpenTerms,
@@ -82,14 +84,16 @@ export default function ProfileView({
           {/* Información del Usuario */}
           <div className="min-w-0 flex-1">
             <h1 className="font-bold text-lg text-white truncate">
-              {user.nombre}
+              {user.nombre || 'Usuario sin sesión iniciada'}
             </h1>
             <p className="text-xs text-gray-400 truncate">
-              {user.email}
+              {user.email || 'Iniciá sesión para sincronizar tu cuenta'}
             </p>
-            <p className="text-[11px] text-gray-400 font-mono mt-0.5">
-              {user.telefono}
-            </p>
+            {user.telefono && (
+              <p className="text-[11px] text-gray-400 font-mono mt-0.5">
+                {user.telefono}
+              </p>
+            )}
           </div>
         </div>
 
@@ -248,56 +252,52 @@ export default function ProfileView({
           </button>
         </div>
 
-        {/* Grupo 3: Selector de Roles para la Demostración Comercial */}
-        <div className="bg-[#141418] border border-[#D4AF37]/30 rounded-3xl p-4 shadow-md space-y-2.5">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-[#F5D77F] uppercase tracking-wider flex items-center gap-1.5">
-              <UserCheck className="w-3.5 h-3.5" />
-              <span>Modo Demostración (Roles)</span>
-            </span>
-            <span className="text-[10px] text-gray-400">
-              Para presentar al cliente
-            </span>
+        {/* Grupo 3: Accesos Exclusivos por Rol Real (Verificado desde Supabase) */}
+        {(user?.rol === 'admin' || user?.rol === 'merchant' || hasOwnedBusiness) && (
+          <div className="bg-[#141418] border border-[#D4AF37]/40 rounded-3xl p-4 shadow-md space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-[#F5D77F] uppercase tracking-wider flex items-center gap-1.5">
+                <UserCheck className="w-3.5 h-3.5" />
+                <span>
+                  {user?.rol === 'admin' ? 'Acceso Administrador' : 'Acceso Comerciante'}
+                </span>
+              </span>
+              <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-[9px] font-bold text-emerald-400 uppercase">
+                Verificado
+              </span>
+            </div>
+
+            <div className="space-y-2">
+              {(user?.rol === 'merchant' || hasOwnedBusiness || user?.rol === 'admin') && (
+                <button
+                  type="button"
+                  onClick={() => onRoleChange && onRoleChange('merchant')}
+                  className="w-full py-3 px-4 rounded-2xl bg-[#1C1A14] border border-gold-border hover:border-[#D4AF37] text-xs font-bold text-[#F5D77F] flex items-center justify-between transition-all cursor-pointer"
+                >
+                  <span className="flex items-center gap-2">
+                    <Store className="w-4 h-4 text-[#E5C07B]" />
+                    <span>Abrir Panel de Mostrador (Comercio)</span>
+                  </span>
+                  <ChevronRight className="w-4 h-4 text-[#E5C07B]" />
+                </button>
+              )}
+
+              {user?.rol === 'admin' && (
+                <button
+                  type="button"
+                  onClick={() => onRoleChange && onRoleChange('admin')}
+                  className="w-full py-3 px-4 rounded-2xl bg-gold-gradient text-[#0B0B0E] text-xs font-extrabold uppercase tracking-wider flex items-center justify-between shadow-gold-glow/30 hover:brightness-105 transition-all cursor-pointer"
+                >
+                  <span className="flex items-center gap-2">
+                    <ShieldCheck className="w-4 h-4 stroke-[2.3]" />
+                    <span>Abrir Panel Administrador General</span>
+                  </span>
+                  <ChevronRight className="w-4 h-4 stroke-[2.5]" />
+                </button>
+              )}
+            </div>
           </div>
-
-          <div className="grid grid-cols-3 gap-2 bg-[#0E0E12] p-1.5 rounded-2xl border border-white/5">
-            <button
-              type="button"
-              onClick={() => onRoleChange && onRoleChange('tourist')}
-              className={`py-2 px-1 text-[11px] font-bold rounded-xl transition-all cursor-pointer ${
-                currentRole === 'tourist'
-                  ? 'bg-gold-gradient text-black shadow-sm'
-                  : 'text-gray-400 hover:text-white'
-              }`}
-            >
-              👤 Turista
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onRoleChange && onRoleChange('merchant')}
-              className={`py-2 px-1 text-[11px] font-bold rounded-xl transition-all cursor-pointer ${
-                currentRole === 'merchant'
-                  ? 'bg-gold-gradient text-black shadow-sm'
-                  : 'text-gray-400 hover:text-white'
-              }`}
-            >
-              🏪 Comercio
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onRoleChange && onRoleChange('admin')}
-              className={`py-2 px-1 text-[11px] font-bold rounded-xl transition-all cursor-pointer ${
-                currentRole === 'admin'
-                  ? 'bg-gold-gradient text-black shadow-sm'
-                  : 'text-gray-400 hover:text-white'
-              }`}
-            >
-              ⚙ Admin
-            </button>
-          </div>
-        </div>
+        )}
 
         {/* Botón de Cerrar Sesión */}
         <button

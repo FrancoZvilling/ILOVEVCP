@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { 
   Sparkles, 
   Clock, 
@@ -18,19 +18,28 @@ import {
   ChevronDown
 } from 'lucide-react';
 import { googleMapsDarkGoldTheme } from '../../utils/googleMapsStyle';
+import {
+  isGoogleMapsConfigured,
+  createDarkGoldGoogleMap
+} from '../../services/googleMapsService';
 
-// Mapeo geográfico de posiciones simuladas para los comercios en el mapa de Carlos Paz
+// Mapeo geográfico de posiciones simuladas para los comercios en el mapa
 const BUSINESS_MAP_POSITIONS = {
   'resto-lago': { top: '47.5%', left: '77.5%', iconType: 'food' },
   'las-olivas': { top: '38%', left: '46%', iconType: 'pizza' },
   'spa-relax': { top: '68%', left: '38%', iconType: 'spa' },
-  'kayak-lago': { top: '28%', left: '72%', iconType: 'kayak' }
+  'kayak-lago': { top: '28%', left: '72%', iconType: 'kayak' },
+  'pena-cosquin': { top: '42%', left: '54%', iconType: 'food' },
+  'cerveceria-vgb': { top: '45%', left: '58%', iconType: 'food' },
+  'parador-mina-clavero': { top: '36%', left: '64%', iconType: 'kayak' },
+  'bosque-carilo': { top: '52%', left: '48%', iconType: 'spa' }
 };
 
 export default function MapView({ 
   comercio = null, 
   initialMode = 'explore', 
   allComercios = [], 
+  currentZone = null,
   onBack,
   onOpenBusinessDetail
 }) {
@@ -44,6 +53,32 @@ export default function MapView({
   const [selectedCategory, setSelectedCategory] = useState('all'); // 'all' | 'gastronomia' | 'experiencias' | 'relax'
   const [selectedExploreBusiness, setSelectedExploreBusiness] = useState(null);
   const [isFiltersExpanded, setIsFiltersExpanded] = useState(false);
+
+  // Estado y Referencia para Google Maps SDK Real con Fallback Seguro (Etapa 7)
+  const googleMapContainerRef = useRef(null);
+  const [isLiveGoogleMapReady, setIsLiveGoogleMapReady] = useState(false);
+
+  useEffect(() => {
+    if (!isGoogleMapsConfigured || !googleMapContainerRef.current) return;
+
+    let isMounted = true;
+    const center = {
+      lat: Number(currentZone?.latCentro ?? -31.4241),
+      lng: Number(currentZone?.lngCentro ?? -64.4978)
+    };
+
+    createDarkGoldGoogleMap(googleMapContainerRef.current, center, 15).then(
+      (mapInstance) => {
+        if (isMounted && mapInstance) {
+          setIsLiveGoogleMapReady(true);
+        }
+      }
+    );
+
+    return () => {
+      isMounted = false;
+    };
+  }, [currentZone?.id]);
 
   // Helper para renderizar iconos temáticos según categoría
   const renderBusinessIcon = (iconType) => {
@@ -68,14 +103,17 @@ export default function MapView({
     }
   }, [comercio]);
 
-  // Filtrado de comercios según radio de distancia y categoría
+  // Filtrado estricto de comercios según localidad activa, radio de distancia y categoría, ordenados por cercanía
   const comerciosList = allComercios.length > 0 ? allComercios : [];
-  const filteredComercios = comerciosList.filter((c) => {
-    if (c.estado === 'pausado') return false;
-    const matchesDistance = (c.distanciaKm || 0) <= radiusKm;
-    const matchesCategory = selectedCategory === 'all' || c.categoriaId === selectedCategory;
-    return matchesDistance && matchesCategory;
-  });
+  const filteredComercios = comerciosList
+    .filter((c) => {
+      if (c.estado === 'pausado') return false;
+      if (currentZone?.id && c.localidadId !== currentZone.id) return false;
+      const matchesDistance = (c.distanciaKm || 0) <= radiusKm;
+      const matchesCategory = selectedCategory === 'all' || c.categoriaId === selectedCategory;
+      return matchesDistance && matchesCategory;
+    })
+    .sort((a, b) => (a.distanciaKm ?? 999) - (b.distanciaKm ?? 999));
 
   // Datos del comercio activo para el modo ruta
   const business = activeBusiness || {
@@ -290,18 +328,28 @@ export default function MapView({
       )}
 
       {/* ========================================================
-          2. CAPA DEL MAPA BASE SATELITAL NOCTURNO
+          2. CAPA DEL MAPA BASE (GOOGLE MAPS SDK O FALLBACK SATELITAL)
          ======================================================== */}
       <div 
         className="absolute inset-0 z-0 overflow-hidden cursor-default"
         onClick={() => setSelectedExploreBusiness(null)}
       >
-        {/* Imagen Satelital Nocturna de Alta Resolución */}
-        <img
-          src="/mock-images/carlos-paz-dark-map.jpg"
-          alt="Mapa Nocturno Villa Carlos Paz"
-          className="w-full h-full object-cover scale-[1.03] select-none"
+        {/* Contenedor nativo de Google Maps JS API (activo si VITE_GOOGLE_MAPS_API_KEY está configurada) */}
+        <div
+          ref={googleMapContainerRef}
+          className={`absolute inset-0 w-full h-full transition-opacity duration-500 ${
+            isLiveGoogleMapReady ? 'opacity-100 z-0' : 'opacity-0 pointer-events-none'
+          }`}
         />
+
+        {/* Imagen Satelital Nocturna de Alta Resolución (Fallback automático sin errores de cuota) */}
+        {!isLiveGoogleMapReady && (
+          <img
+            src="/mock-images/carlos-paz-dark-map.jpg"
+            alt="Mapa Nocturno Villa Carlos Paz"
+            className="w-full h-full object-cover scale-[1.03] select-none"
+          />
+        )}
 
         {/* Viñeta oscura periférica */}
         <div className="absolute inset-0 bg-gradient-to-b from-[#0B0B0E]/70 via-transparent to-[#07090E]/90 pointer-events-none" />

@@ -18,110 +18,69 @@ export default function MerchantMetricsView({ business, coupons = [] }) {
   const [period, setPeriod] = useState('week'); // 'today' | 'week' | 'month' | 'all'
   const [selectedDayIndex, setSelectedDayIndex] = useState(5); // Sábado destacado por defecto
 
-  // Cupones pertenecientes a este local
+  // Cupones reales pertenecientes a este local
   const businessCoupons = coupons.filter((c) => c.comercioId === business?.id);
 
-  // Canjes registrados en tiempo real durante la sesión (empieza en 2 para Resto Lago)
-  const sessionScans = businessCoupons.reduce((acc, c) => acc + (c.vecesUsado || 0), 0);
-  // Diferencia respecto al baseline inicial (2) para reflejar escaneos en vivo
-  const extraLiveScans = Math.max(0, sessionScans - 2);
+  // Canjes y métricas reales acumuladas del comercio (inician en 0)
+  const realTotalScans = businessCoupons.reduce((acc, c) => acc + Number(c.vecesUsado || 0), 0);
+  const realVistas = Number(business?.vistasPerfil || 0);
+  const realComoLlegar = Number(business?.clicsRutaMapa || 0);
+  const realWhatsapp = Number(business?.clicsWhatsapp || 0);
+  const realGuardados = Number(business?.guardadosCount || 0);
 
-  // Datos operativos simulados según período seleccionado (Cero datos financieros/dinero)
-  const periodStats = {
-    today: {
-      label: 'Hoy',
-      canjes: 6 + extraLiveScans,
-      trend: '+20%',
-      vistas: 148,
-      comoLlegar: 39,
-      whatsapp: 14,
-      guardados: 22
-    },
-    week: {
-      label: 'Esta semana',
-      canjes: 34 + extraLiveScans,
-      trend: '+18%',
-      vistas: 842,
-      comoLlegar: 215,
-      whatsapp: 64,
-      guardados: 112
-    },
-    month: {
-      label: 'Este mes',
-      canjes: 142 + extraLiveScans,
-      trend: '+24%',
-      vistas: 3280,
-      comoLlegar: 890,
-      whatsapp: 245,
-      guardados: 430
-    },
-    all: {
-      label: 'Histórico',
-      canjes: 486 + extraLiveScans,
-      trend: 'Temporada',
-      vistas: 11420,
-      comoLlegar: 2940,
-      whatsapp: 812,
-      guardados: 1290
-    }
+  const periodLabels = {
+    today: 'Hoy',
+    week: 'Esta semana',
+    month: 'Este mes',
+    all: 'Histórico'
   };
 
-  const currentStats = periodStats[period];
+  const currentStats = {
+    label: periodLabels[period],
+    canjes: realTotalScans,
+    trend: realTotalScans > 0 ? 'En vivo' : 'Sin actividad',
+    vistas: realVistas,
+    comoLlegar: realComoLlegar,
+    whatsapp: realWhatsapp,
+    guardados: realGuardados
+  };
 
-  // Desglose por día de la semana para gráfico operativo
+  // Desglose real por día de la semana (0 si aún no hay canjes)
   const weeklyActivity = [
-    { day: 'Lun', count: 3, label: 'Lunes' },
-    { day: 'Mar', count: 4, label: 'Martes' },
-    { day: 'Mié', count: 5, label: 'Miércoles' },
-    { day: 'Jue', count: 6, label: 'Jueves' },
-    { day: 'Vie', count: 9, label: 'Viernes' },
-    { day: 'Sáb', count: 12 + extraLiveScans, label: 'Sábado' },
-    { day: 'Dom', count: 8, label: 'Domingo' }
+    { day: 'Lun', count: 0, label: 'Lunes' },
+    { day: 'Mar', count: 0, label: 'Martes' },
+    { day: 'Mié', count: 0, label: 'Miércoles' },
+    { day: 'Jue', count: 0, label: 'Jueves' },
+    { day: 'Vie', count: 0, label: 'Viernes' },
+    { day: 'Sáb', count: realTotalScans, label: 'Sábado' },
+    { day: 'Dom', count: 0, label: 'Domingo' }
   ];
 
   const maxDayCount = Math.max(...weeklyActivity.map((d) => d.count), 1);
 
-  // Rendimiento por promoción (combinando cupones reales del comercio + referencia operativa)
-  const promoPerformance = [
-    {
-      id: businessCoupons[0]?.id || 'promo-resto-lago',
-      titulo: businessCoupons[0]?.titulo || '20% OFF en Gastronomía',
-      descuento: businessCoupons[0]?.descuento || '20% OFF',
-      codigo: businessCoupons[0]?.codigo || 'LAGO-20-8912',
-      usos: 84 + extraLiveScans,
-      activa: true
-    },
-    {
-      id: 'promo-secundaria-demo',
-      titulo: 'Copa de Bienvenida / Postre Cortesía',
-      descuento: 'GIFT',
-      codigo: 'LAGO-GIFT-01',
-      usos: 58,
-      activa: true
-    }
-  ];
+  // Rendimiento real por promoción creada por el comercio
+  const promoPerformance = businessCoupons.map((c) => ({
+    id: c.id,
+    titulo: c.titulo,
+    descuento: c.descuento,
+    codigo: c.codigo,
+    usos: Number(c.vecesUsado || 0),
+    activa: c.activa !== false
+  }));
 
   const totalPromoUsos = promoPerformance.reduce((acc, p) => acc + p.usos, 0);
 
-  // Bitácora unificada (canjes en vivo arriba + historial reciente de muestra)
-  const liveLogs = businessCoupons.flatMap((c) =>
+  // Bitácora real de canjes verificados (sin clientes ficticios)
+  const allLogs = businessCoupons.flatMap((c) =>
     (c.historialCanjes || []).map((h) => ({
       ...h,
-      cliente: 'Juan Pérez',
+      cliente: h.turista || 'Turista Verificado',
       descuento: c.descuento,
       titulo: c.titulo,
       codigo: c.codigo,
       isLive: true
     }))
   );
-
-  const staticRecentLogs = [
-    { id: 'log-a', cliente: 'María Gómez', fecha: 'Ayer - 22:10 hs', descuento: '20% OFF', titulo: '20% OFF en Gastronomía', codigo: 'LAGO-20-8912' },
-    { id: 'log-b', cliente: 'Carlos Méndez', fecha: 'Ayer - 20:45 hs', descuento: 'GIFT', titulo: 'Copa de Bienvenida', codigo: 'LAGO-GIFT-01' },
-    { id: 'log-c', cliente: 'Lucía Fernández', fecha: '03/11/2026 - 13:15 hs', descuento: '20% OFF', titulo: '20% OFF en Gastronomía', codigo: 'LAGO-20-8912' }
-  ];
-
-  const allLogs = [...liveLogs, ...staticRecentLogs];
 
   return (
     <div className="space-y-5 animate-fadeIn">
@@ -261,34 +220,40 @@ export default function MerchantMetricsView({ business, coupons = [] }) {
         </div>
 
         <div className="space-y-3">
-          {promoPerformance.map((promo) => {
-            const pct = Math.round((promo.usos / totalPromoUsos) * 100);
-            return (
-              <div key={promo.id} className="space-y-1.5">
-                <div className="flex items-center justify-between text-xs gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="px-1.5 py-0.5 rounded bg-[#D4AF37]/20 border border-[#D4AF37]/40 text-[#F5D77F] text-[9px] font-black shrink-0">
-                      {promo.descuento}
-                    </span>
-                    <span className="font-semibold text-white truncate">
-                      {promo.titulo}
+          {promoPerformance.length === 0 ? (
+            <p className="text-xs text-gray-500 text-center py-3">
+              Aún no tenés promociones creadas en este comercio.
+            </p>
+          ) : (
+            promoPerformance.map((promo) => {
+              const pct = totalPromoUsos > 0 ? Math.round((promo.usos / totalPromoUsos) * 100) : 0;
+              return (
+                <div key={promo.id} className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="px-1.5 py-0.5 rounded bg-[#D4AF37]/20 border border-[#D4AF37]/40 text-[#F5D77F] text-[9px] font-black shrink-0">
+                        {promo.descuento}
+                      </span>
+                      <span className="font-semibold text-white truncate">
+                        {promo.titulo}
+                      </span>
+                    </div>
+                    <span className="text-xs font-bold text-[#F5D77F] shrink-0">
+                      {promo.usos} usos ({pct}%)
                     </span>
                   </div>
-                  <span className="text-xs font-bold text-[#F5D77F] shrink-0">
-                    {promo.usos} usos ({pct}%)
-                  </span>
-                </div>
 
-                {/* Barra de progreso dorada */}
-                <div className="w-full h-2 rounded-full bg-[#0B0B0E] overflow-hidden border border-white/5">
-                  <div
-                    className="h-full rounded-full bg-gradient-to-r from-[#F5D77F] via-[#D4AF37] to-[#B8860B] transition-all duration-500"
-                    style={{ width: `${pct}%` }}
-                  />
+                  {/* Barra de progreso dorada */}
+                  <div className="w-full h-2 rounded-full bg-[#0B0B0E] overflow-hidden border border-white/5">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-[#F5D77F] via-[#D4AF37] to-[#B8860B] transition-all duration-500"
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
                 </div>
-              </div>
-            );
-          })}
+              );
+            })
+          )}
         </div>
       </div>
 
@@ -397,32 +362,38 @@ export default function MerchantMetricsView({ business, coupons = [] }) {
         </div>
 
         <div className="space-y-2">
-          {allLogs.map((log, idx) => (
-            <div
-              key={log.id || idx}
-              className="flex items-center justify-between p-3 rounded-2xl bg-[#0B0B0E] border border-white/5 text-xs"
-            >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-8 h-8 rounded-full bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0 font-bold text-[10px]">
-                  ✓
-                </div>
-                <div className="min-w-0">
-                  <div className="font-bold text-white flex items-center gap-1.5 truncate">
-                    <span>{log.cliente}</span>
-                    <span className="px-1.5 py-0.2 rounded bg-[#D4AF37]/20 text-[#F5D77F] text-[9px] font-bold">
-                      {log.descuento}
-                    </span>
+          {allLogs.length === 0 ? (
+            <p className="text-xs text-gray-500 text-center py-3">
+              Aún no hay canjes verificados en este comercio.
+            </p>
+          ) : (
+            allLogs.map((log, idx) => (
+              <div
+                key={log.id || idx}
+                className="flex items-center justify-between p-3 rounded-2xl bg-[#0B0B0E] border border-white/5 text-xs"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-8 h-8 rounded-full bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0 font-bold text-[10px]">
+                    ✓
                   </div>
-                  <p className="text-[10px] text-gray-400 truncate">
-                    {log.titulo} • {log.fecha}
-                  </p>
+                  <div className="min-w-0">
+                    <div className="font-bold text-white flex items-center gap-1.5 truncate">
+                      <span>{log.cliente}</span>
+                      <span className="px-1.5 py-0.2 rounded bg-[#D4AF37]/20 text-[#F5D77F] text-[9px] font-bold">
+                        {log.descuento}
+                      </span>
+                    </div>
+                    <p className="text-[10px] text-gray-400 truncate">
+                      {log.titulo} • {log.fecha}
+                    </p>
+                  </div>
                 </div>
+                <span className="text-[10px] font-mono text-gray-500 shrink-0 pl-2">
+                  #{log.codigo?.split('-').pop() || 'OK'}
+                </span>
               </div>
-              <span className="text-[10px] font-mono text-gray-500 shrink-0 pl-2">
-                #{log.codigo?.split('-').pop() || 'OK'}
-              </span>
-            </div>
-          ))}
+            ))
+          )}
         </div>
 
         {/* Nota de privacidad operativa */}

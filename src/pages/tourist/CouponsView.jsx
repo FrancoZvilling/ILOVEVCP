@@ -13,12 +13,27 @@ import {
 
 export default function CouponsView({ 
   coupons, 
+  currentZone = null,
+  businesses = [],
   onOpenCouponModal, 
   onToggleSave 
 }) {
   const [activeTab, setActiveTab] = useState('explorar'); // 'explorar' | 'guardados' | 'historial'
 
-  const activeCoupons = coupons.filter((c) => c.activa !== false);
+  // Filtramos los cupones del catálogo por localidad activa y verificamos que el comercio no esté pausado
+  const activeCoupons = coupons
+    .filter((c) => c.activa !== false)
+    .filter((c) => {
+      const parentBiz = businesses.find((b) => b.id === c.comercioId);
+      if (parentBiz && parentBiz.estado === 'pausado') return false;
+      const couponLocalityId = c.localidadId || parentBiz?.localidadId || 'carlos-paz';
+      return !currentZone?.id || couponLocalityId === currentZone.id;
+    })
+    .sort((a, b) => {
+      const bizA = businesses.find((biz) => biz.id === a.comercioId);
+      const bizB = businesses.find((biz) => biz.id === b.comercioId);
+      return (bizA?.distanciaKm ?? 999) - (bizB?.distanciaKm ?? 999);
+    });
   const savedCoupons = coupons.filter((c) => c.guardado);
 
   // Generamos la lista plana de todos los canjes históricos
@@ -87,7 +102,20 @@ export default function CouponsView({
       {/* PESTAÑA A: EXPLORAR (Catálogo Completo de la Ciudad) */}
       {activeTab === 'explorar' && (
         <div className="space-y-3.5">
-          {activeCoupons.map((coupon) => (
+          {activeCoupons.length === 0 ? (
+            <div className="py-12 px-6 text-center bg-[#141418] border border-white/5 rounded-3xl space-y-3">
+              <div className="w-12 h-12 rounded-full bg-[#D4AF37]/15 border border-[#D4AF37]/30 flex items-center justify-center text-[#E5C07B] mx-auto shadow-inner">
+                <QrCode className="w-6 h-6" />
+              </div>
+              <h4 className="font-bold text-sm text-white">
+                Aún no hay cupones activos en {currentZone?.nombre || 'esta zona'}
+              </h4>
+              <p className="text-xs text-gray-400 max-w-[240px] mx-auto leading-relaxed">
+                Cuando los comercios adheridos publiquen sus promociones QR aparecerán acá.
+              </p>
+            </div>
+          ) : (
+            activeCoupons.map((coupon) => (
             <div
               key={coupon.id}
               className="bg-[#141418] border border-white/5 hover:border-gold-border rounded-2xl overflow-hidden transition-all duration-200 group"
@@ -166,7 +194,8 @@ export default function CouponsView({
                 </div>
               </div>
             </div>
-          ))}
+          ))
+          )}
         </div>
       )}
 

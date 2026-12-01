@@ -14,8 +14,10 @@ import {
   Theater,
   Trophy,
   Utensils,
-  Ticket
+  Ticket,
+  Upload
 } from 'lucide-react';
+import { uploadOptimizedWebpImage } from '../../services/storageService';
 
 const EVENT_CATEGORIES = [
   { id: 'musica', label: 'Música & Festivales', shortLabel: 'Música', icon: Music },
@@ -382,11 +384,41 @@ export default function AdminEventsView({
               />
             </div>
 
-            {/* Selector Rápido de Imagen de Portada (.webp / HD) */}
-            <div className="col-span-2 space-y-1.5">
-              <span className="text-[10px] text-gray-400 uppercase font-semibold block">
-                Foto de Portada (Seleccionar preset o pegar URL):
-              </span>
+            {/* Selector Rápido o Subida Real de Imagen de Portada (.webp HD) */}
+            <div className="col-span-2 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] text-gray-400 uppercase font-semibold">
+                  Foto de Portada (.webp HD auto):
+                </span>
+                <label className="px-2.5 py-1 rounded-xl bg-[#221D12] border border-[#D4AF37]/50 hover:border-[#D4AF37] text-[10px] font-bold text-[#F5D77F] flex items-center gap-1 cursor-pointer transition-all">
+                  <Upload className="w-3 h-3" />
+                  <span>Subir desde dispositivo</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      try {
+                        const result = await uploadOptimizedWebpImage(
+                          file,
+                          'eventos-fotos'
+                        );
+                        setNewEvent({ ...newEvent, imagen: result.url });
+                        showToast(
+                          `Imagen optimizada a .WEBP HD (${result.optimizedSizeKb} KB${
+                            result.savingsPercent > 0 ? ` • -${result.savingsPercent}%` : ''
+                          })`
+                        );
+                      } catch {
+                        showToast('No se pudo procesar la imagen seleccionada');
+                      }
+                      e.target.value = '';
+                    }}
+                    className="hidden"
+                  />
+                </label>
+              </div>
               <div className="flex gap-1.5 overflow-x-auto pt-1 pb-1.5 scrollbar-none">
                 {DEMO_EVENT_IMAGES.map((img) => (
                   <button

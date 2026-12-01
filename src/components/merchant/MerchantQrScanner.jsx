@@ -26,7 +26,7 @@ export default function MerchantQrScanner({
 
   // Cupones pertenecientes a este comercio
   const businessCoupons = coupons.filter((c) => c.comercioId === business?.id);
-  const primaryCode = businessCoupons[0]?.codigo || 'LAGO-20-8912';
+  const primaryCode = businessCoupons[0]?.codigo || '';
 
   // Historial en vivo de canjes validados en este local
   const liveHistory = businessCoupons
@@ -184,17 +184,19 @@ export default function MerchantQrScanner({
                   Código de Respaldo Manual
                 </h3>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setManualCode(primaryCode);
-                  handleVerifyManualCode(null, primaryCode);
-                }}
-                className="text-[10px] font-semibold text-[#E5C07B] hover:underline flex items-center gap-1 cursor-pointer"
-              >
-                <Wand2 className="w-3 h-3" />
-                <span>Probar {primaryCode}</span>
-              </button>
+              {primaryCode && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setManualCode(primaryCode);
+                    handleVerifyManualCode(null, primaryCode);
+                  }}
+                  className="text-[10px] font-semibold text-[#E5C07B] hover:underline flex items-center gap-1 cursor-pointer"
+                >
+                  <Wand2 className="w-3 h-3" />
+                  <span>Probar {primaryCode}</span>
+                </button>
+              )}
             </div>
 
             <div className="flex gap-2">
@@ -205,7 +207,7 @@ export default function MerchantQrScanner({
                   setManualCode(e.target.value.toUpperCase());
                   if (scanStatus === 'error') setScanStatus('idle');
                 }}
-                placeholder="EJ. LAGO-20-8912"
+                placeholder="INGRESAR CÓDIGO DEL CUPÓN"
                 className="flex-1 bg-[#0B0B0E] border border-white/10 focus:border-[#D4AF37] rounded-xl px-3.5 py-2.5 text-xs font-mono uppercase tracking-wider text-white placeholder-gray-600 focus:outline-none"
               />
               <button
@@ -242,15 +244,15 @@ export default function MerchantQrScanner({
           {/* Datos del Cliente (Turista) */}
           <div className="flex items-center gap-3 p-3 rounded-2xl bg-[#0B0B0E] border border-white/5">
             <div className="w-11 h-11 rounded-full bg-gradient-to-br from-[#F5D77F] to-[#AA7C26] text-[#0B0B0E] font-serif font-extrabold text-sm flex items-center justify-center shrink-0">
-              JP
+              TV
             </div>
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5">
-                <h3 className="text-sm font-bold text-white truncate">Juan Pérez</h3>
+                <h3 className="text-sm font-bold text-white truncate">Turista Verificado</h3>
                 <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
               </div>
               <p className="text-[11px] text-emerald-400 font-medium">
-                Usuario Verificado • Habilitado
+                Cupón Activo • Habilitado para canje
               </p>
             </div>
           </div>
@@ -311,7 +313,7 @@ export default function MerchantQrScanner({
               ¡Canje Aprobado!
             </h3>
             <p className="text-xs text-gray-300 max-w-[260px] mx-auto leading-relaxed">
-              Se registró el beneficio <strong className="text-[#F5D77F]">{detectedCoupon.descuento}</strong> para <strong>Juan Pérez</strong>.
+              Se registró el beneficio <strong className="text-[#F5D77F]">{detectedCoupon.descuento}</strong> en el sistema.
             </p>
           </div>
 
@@ -359,9 +361,9 @@ export default function MerchantQrScanner({
                   </div>
                   <div className="min-w-0">
                     <div className="font-semibold text-white truncate flex items-center gap-1.5">
-                      <span>Juan Pérez</span>
+                      <span>{item.turista || 'Turista Verificado'}</span>
                       <span className="text-[9px] px-1.5 py-0.2 rounded bg-[#D4AF37]/20 text-[#F5D77F] font-bold">
-                        {item.descuento || '20% OFF'}
+                        {item.descuento || 'PROMO'}
                       </span>
                     </div>
                     <p className="text-[10px] text-gray-400 truncate">

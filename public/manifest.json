@@ -1,0 +1,21 @@
+{
+  "name": "I LOVE CARLOS PAZ | Guía Oficial & Beneficios",
+  "short_name": "I LOVE",
+  "description": "Guía turística multitenant, descuentos exclusivos con cupones QR, mapa interactivo y cartelera de eventos culturales.",
+  "start_url": "/?source=pwa",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#0B0B0E",
+  "theme_color": "#0B0B0E",
+  "lang": "es-AR",
+  "categories": ["travel", "lifestyle", "food", "shopping"],
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

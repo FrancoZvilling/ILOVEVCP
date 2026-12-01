@@ -1,37 +1,32 @@
 export const categoriasMock = [
   {
-    id: "gastronomia",
-    nombre: "Gastronomía",
-    beneficioMax: "Hasta 30% OFF",
-    icono: "Utensils",
-    cantidadComercios: 42,
+    id: 'gastronomia',
+    nombre: 'Gastronomía',
+    beneficioMax: 'Restaurantes & Cafés',
+    icono: 'Utensils'
   },
   {
-    id: "alojamiento",
-    nombre: "Alojamiento",
-    beneficioMax: "2x1 en hoteles",
-    icono: "Bed",
-    cantidadComercios: 18,
+    id: 'alojamiento',
+    nombre: 'Alojamiento',
+    beneficioMax: 'Hoteles & Cabañas',
+    icono: 'Bed'
   },
   {
-    id: "experiencias",
-    nombre: "Experiencias",
-    beneficioMax: "25% OFF",
-    icono: "Compass",
-    cantidadComercios: 15,
+    id: 'experiencias',
+    nombre: 'Experiencias',
+    beneficioMax: 'Paseos & Aventura',
+    icono: 'Compass'
   },
   {
-    id: "relax",
-    nombre: "Spa & Relax",
-    beneficioMax: "20% OFF",
-    icono: "Sparkles",
-    cantidadComercios: 9,
+    id: 'relax',
+    nombre: 'Spa & Relax',
+    beneficioMax: 'Bienestar & Masajes',
+    icono: 'Sparkles'
   },
   {
-    id: "nocturno",
-    nombre: "Bares & Ocio",
-    beneficioMax: "Tragos 2x1",
-    icono: "Wine",
-    cantidadComercios: 24,
-  },
+    id: 'nocturno',
+    nombre: 'Bares & Ocio',
+    beneficioMax: 'Noche & Espectáculos',
+    icono: 'Wine'
+  }
 ];

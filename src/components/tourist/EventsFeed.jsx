@@ -25,7 +25,10 @@ export default function EventsFeed({ currentZone, allEvents = eventosMock, onSel
     { id: 'gastronomia', label: 'Ferias', icon: Utensils },
   ];
 
-  const activeEvents = allEvents.filter((e) => e.activo !== false);
+  // Filtrado estricto por evento activo y por la localidad seleccionada del usuario (Módulo 5)
+  const activeEvents = allEvents.filter(
+    (e) => e.activo !== false && (!currentZone?.id || e.localidadId === currentZone.id)
+  );
 
   const filteredEvents = selectedCategory === 'all'
     ? activeEvents
@@ -162,7 +165,29 @@ export default function EventsFeed({ currentZone, allEvents = eventosMock, onSel
         </div>
 
         <div className="space-y-3">
-          {filteredEvents.map((evento) => (
+          {filteredEvents.length === 0 ? (
+            <div className="py-10 px-5 text-center bg-[#141418] border border-white/5 rounded-3xl space-y-2.5">
+              <div className="w-11 h-11 rounded-full bg-[#D4AF37]/15 border border-[#D4AF37]/30 flex items-center justify-center text-[#E5C07B] mx-auto">
+                <Calendar className="w-5 h-5" />
+              </div>
+              <h4 className="font-bold text-sm text-white">
+                No hay eventos en esta categoría
+              </h4>
+              <p className="text-xs text-gray-400 max-w-[230px] mx-auto">
+                Pronto se sumarán nuevas actividades culturales en {currentZone?.nombre || 'esta localidad'}.
+              </p>
+              {selectedCategory !== 'all' && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedCategory('all')}
+                  className="mt-1 px-3.5 py-1.5 rounded-xl bg-white/5 border border-white/10 text-xs font-semibold text-[#E5C07B] hover:bg-white/10 transition-colors cursor-pointer"
+                >
+                  Ver toda la agenda
+                </button>
+              )}
+            </div>
+          ) : (
+            filteredEvents.map((evento) => (
             <div
               key={evento.id}
               onClick={() => onSelectEvent && onSelectEvent(evento)}
@@ -215,7 +240,8 @@ export default function EventsFeed({ currentZone, allEvents = eventosMock, onSel
                 <ChevronRight className="w-4 h-4" />
               </div>
             </div>
-          ))}
+          ))
+          )}
         </div>
       </section>
     </div>

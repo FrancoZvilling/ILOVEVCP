@@ -17,19 +17,68 @@ export default function MerchantDashboard({
   activeTab = 'scanner',
   onTabChange,
   onSwitchToTourist,
+  onRegisterBusiness,
   coupons = [],
   onValidateCoupon,
   onToggleCouponActive,
   onCreateCoupon,
   onUpdateBusiness
 }) {
-  const business = merchantBusiness || {
-    id: 'resto-lago',
-    nombre: 'Resto Lago I LOVE CARLOS PAZ',
-    eslogan: 'Restaurante • Lago',
-    fotos: ['https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?auto=format&fit=crop&w=800&q=80'],
-    esPremium: true
-  };
+  if (!merchantBusiness) {
+    return (
+      <div className="w-full min-h-screen bg-[#0B0B0E] text-[#F5F5F7] p-5 pb-24 flex flex-col justify-between select-none animate-fadeIn">
+        <header className="flex items-center justify-between pt-2 pb-4 border-b border-white/5">
+          <div className="flex items-center gap-2.5">
+            <div className="w-10 h-10 rounded-2xl bg-[#141418] border border-gold-border/50 flex items-center justify-center text-[#F5D77F]">
+              <Store className="w-5 h-5" />
+            </div>
+            <div>
+              <span className="text-[10px] font-bold uppercase tracking-widest text-[#E5C07B] block">
+                PANEL COMERCIANTE
+              </span>
+              <h1 className="font-serif text-base font-bold text-white">
+                Sin comercio activo
+              </h1>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onSwitchToTourist}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#141418] border border-white/10 hover:border-gold-border text-[10px] font-semibold text-gray-300 hover:text-[#F5D77F] transition-all cursor-pointer"
+          >
+            <User className="w-3 h-3 text-[#E5C07B]" />
+            <span>Turista</span>
+          </button>
+        </header>
+
+        <div className="my-auto p-6 rounded-3xl bg-[#141418] border border-gold-border/40 text-center space-y-4 shadow-lg">
+          <div className="w-16 h-16 rounded-full bg-[#D4AF37]/15 border border-[#D4AF37]/40 flex items-center justify-center text-[#F5D77F] mx-auto">
+            <Store className="w-8 h-8 stroke-[1.8]" />
+          </div>
+          <div className="space-y-1.5">
+            <h2 className="font-serif text-xl font-bold text-white">
+              Aún no hay ningún comercio activo
+            </h2>
+            <p className="text-xs text-gray-400 max-w-[260px] mx-auto leading-relaxed">
+              Registrá tu primer local y aprobalo desde el Panel de Administrador para habilitar el escáner QR, las promociones y las métricas.
+            </p>
+          </div>
+          {onRegisterBusiness && (
+            <button
+              type="button"
+              onClick={onRegisterBusiness}
+              className="w-full py-3.5 px-4 rounded-2xl bg-gold-gradient text-[#0B0B0E] font-extrabold text-xs uppercase tracking-wider shadow-gold-glow cursor-pointer"
+            >
+              Registrar mi Comercio ahora
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  const business = merchantBusiness;
 
   return (
     <div className="w-full min-h-screen bg-[#0B0B0E] text-[#F5F5F7] pb-24 overflow-x-hidden select-none animate-fadeIn">
