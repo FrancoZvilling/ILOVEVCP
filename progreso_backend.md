@@ -59,8 +59,8 @@
 
 ---
 
-### ✅ Etapa 7: Mapa Interactivo Real Sin Tarjeta (Leaflet + Dark Luxury & Gold + Satélite)
-- [x] **Paso 7.1:** Reemplazo del mapa simulado por un mapa real 100% gratuito sin necesidad de tarjeta de crédito ni API Key de pago usando **Leaflet** + **CartoDB Dark Matter** (con filtro CSS *Dark Luxury & Gold* en `src/index.css`), capa **Satélite real (Esri World Imagery)** intercambiable, pines 3D dorados en coordenadas GPS reales, radar de distancia (`500m`/`1km`/`2km`/`5km`), trazado de rutas reales por calle vía **OSRM** con fallback directo, recentrado GPS real y apertura gratuita de navegación giro a giro en Google Maps.
+### ✅ Etapa 7: Mapa Vectorial Real Sin Tarjeta ni API Key (MapLibre GL + OpenFreeMap Dark Luxury & Gold + Satélite)
+- [x] **Paso 7.1:** Reemplazo del mapa raster por un **mapa vectorial WebGL 100% gratuito sin API Key ni tarjeta de crédito** usando **MapLibre GL JS** + **OpenFreeMap** estilizado programáticamente al tema **LATITUD Dark Luxury & Gold** (`src/utils/latitudMapStyle.js`: fondo `#0B0B0E`, agua `#0B1628`, avenidas doradas `#6E5A2B`/`#C9A243`, etiquetas champagne `#F5D77F`, cero ruido comercial), capa **Satélite real (Esri World Imagery)** intercambiable, controles táctiles `+`/`−` y zoom fluido por gestos/rueda, pines 3D dorados, radar geodésico (`500m`/`1km`/`2km`/`5km`), rutas peatonales por calle vía **OSRM**, recentrado GPS real y navegación gratuita en Google Maps.
 
 ---
 
@@ -114,7 +114,9 @@
     - **Bloque 3 (Perfil y Blindaje de Propiedad):** tarjetas de estado real en `ProfileView` (Comercio Activo / Solicitud Pendiente / Solicitud Rechazada con motivo), eliminación del fallback `|| businesses[0]` y selector de sucursales si un comerciante posee varios locales.
     - **Bloque 4 (Escáner QR Real):** integración de cámara trasera real con `html5-qrcode`, lectura del QR personalizado (`parseCouponQrPayload`) con nombre real del turista, validación contra RPC `redeem_coupon_qr` con errores reales e historial ordenado cronológicamente.
     - **Bloque 5 (Gestor Mi Local):** corrección del bug multitenant (`localidadId` y rubro real al crear promos), códigos QR alfanuméricos de 6 caracteres, CRUD completo de promociones (crear/editar/pausar/eliminar con confirmación), edición de descripción y gestor real de galería `.webp` HD con selección de portada.
-  - **Rebranding integral a `LATITUD` + logo oficial `/logo.webp`:** actualización de `index.html`, `public/manifest.json`, `public/sw.js` (caché `latitud-pwa-cache-v2`), Splash/Loader, `OnboardingLanding`, `AuthLogin`, `ZoneSelector`, `Home`, `BusinessDetail`, `ActiveCouponModal`, `ProfileView`, `TermsModal`, `EventDetailModal`, `AdminDashboard`, `AdminMetricsView`, `AdminLocalitiesView` (incluyendo QR impreso HD) y prefijo QR `LATITUD|` (con retrocompatibilidad para `ILVCP|`).
+  - **Rebranding integral a `LATITUD` + PWA profesional:** iconos PNG en tamaños exactos (`public/icons/icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `apple-touch-icon.png`, `favicon-32.png`), `public/favicon.svg` dorado, `public/manifest.json` (`LATITUD`), `public/sw.js` (`latitud-pwa-cache-v3` con Network-First para el manifest) y rebranding completo en todas las vistas y QR (`LATITUD|`).
+  - **Edición de Nombre y Apellido en Perfil (`ProfileView.jsx`):** formulario inline para editar nombre/apellido en `public.profiles` (`updateOwnProfileFields`) sin afectar la autenticación ni relaciones por UUID.
+  - **Migración a Mapa Vectorial `MapLibre GL JS` + `OpenFreeMap` Dark Luxury & Gold (`src/utils/latitudMapStyle.js`, `MapView.jsx`, `LeafletLocationPicker.jsx`, `src/index.css`):** reemplazo de tiles raster/CartoDB (que exigían API key) por vectores WebGL 100% gratuitos sin API key ni tarjeta, estilizados exactamente a la paleta **LATITUD** (`#0B0B0E` obsidiana, `#0B1628` lagos/ríos nocturnos, `#6E5A2B`/`#C9A243` avenidas doradas, `#F5D77F` etiquetas champagne, cero POIs comerciales), más modo Satélite real (Esri), controles táctiles `+`/`−`, radar geodésico y rutas peatonales OSRM.
 
 ---
 

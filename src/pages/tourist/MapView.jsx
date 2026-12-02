@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import L from 'leaflet';
+import * as maplibregl from 'maplibre-gl';
 import {
   Clock,
   Layers,
@@ -18,11 +18,11 @@ import {
 } from 'lucide-react';
 import { categoriasMock } from '../../data/mocks/categorias';
 import { calculateDistanceKm, formatDistanceLabel } from '../../utils/geoLocation';
-
-const DARK_GOLD_TILES_URL =
-  'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
-const SATELLITE_TILES_URL =
-  'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
+import {
+  getLatitudDarkGoldStyle,
+  getLatitudSatelliteStyle,
+  buildRadarCircleGeoJson
+} from '../../utils/latitudMapStyle';
 
 function escapeHtml(raw = '') {
   return String(raw)
@@ -50,7 +50,7 @@ function getCategoryPinSvg(categoriaId) {
   }
 }
 
-function buildGoldBusinessMarkerIcon(biz, isSelected = false) {
+function createGoldBusinessMarkerElement(biz, isSelected = false) {
   const safeName = escapeHtml(biz.nombre || 'Comercio');
   const shortName = safeName.length > 20 ? `${safeName.slice(0, 19)}…` : safeName;
   const ratingText = Number(biz.rating || 5).toFixed(1);
@@ -61,53 +61,43 @@ function buildGoldBusinessMarkerIcon(biz, isSelected = false) {
     ? 'box-shadow: 0 0 24px rgba(245,215,127,0.95); transform: scale(1.12);'
     : 'box-shadow: 0 8px 18px rgba(0,0,0,0.65);';
 
-  const html = `
-    <div style="display:flex; flex-direction:column; align-items:center; transform: translate(-50%, -100%); pointer-events:auto;">
-      <div style="position:relative; width:40px; height:46px; background:linear-gradient(180deg, #F5D77F 0%, #D4AF37 55%, #AA7C26 100%); border-radius:999px 999px 4px 4px; padding:3px; display:flex; flex-direction:column; align-items:center; transition:all 0.2s; ${ringStyles}">
-        <div style="width:32px; height:32px; border-radius:999px; background:linear-gradient(135deg, #FFF5DA 0%, #E5C07B 100%); display:flex; align-items:center; justify-content:center; margin-top:1px;">
-          ${svgIcon}
-        </div>
-        <div style="position:absolute; bottom:-8px; left:50%; transform:translateX(-50%); width:0; height:0; border-left:8px solid transparent; border-right:8px solid transparent; border-top:9px solid #AA7C26;"></div>
+  const el = document.createElement('div');
+  el.style.cssText =
+    'display:flex; flex-direction:column; align-items:center; cursor:pointer; user-select:none;';
+  el.innerHTML = `
+    <div style="position:relative; width:40px; height:46px; background:linear-gradient(180deg, #F5D77F 0%, #D4AF37 55%, #AA7C26 100%); border-radius:999px 999px 4px 4px; padding:3px; display:flex; flex-direction:column; align-items:center; transition:all 0.2s; ${ringStyles}">
+      <div style="width:32px; height:32px; border-radius:999px; background:linear-gradient(135deg, #FFF5DA 0%, #E5C07B 100%); display:flex; align-items:center; justify-content:center; margin-top:1px;">
+        ${svgIcon}
       </div>
-      <div style="margin-top:9px; padding:3px 9px; border-radius:999px; background:rgba(11,11,14,0.92); border:1px solid ${
-        isSelected ? '#F5D77F' : 'rgba(212,175,55,0.55)'
-      }; color:${
-        isSelected ? '#FFF5DA' : '#F5D77F'
-      }; font-size:10px; font-weight:700; white-space:nowrap; box-shadow:0 4px 12px rgba(0,0,0,0.75); display:flex; align-items:center; gap:4px;">
-        <span>${featuredStar}${shortName}</span>
-        <span style="color:#E5C07B; font-size:9px;">• ${ratingText} ★</span>
-      </div>
+      <div style="position:absolute; bottom:-8px; left:50%; transform:translateX(-50%); width:0; height:0; border-left:8px solid transparent; border-right:8px solid transparent; border-top:9px solid #AA7C26;"></div>
+    </div>
+    <div style="margin-top:9px; padding:3px 9px; border-radius:999px; background:rgba(11,11,14,0.94); border:1px solid ${
+      isSelected ? '#F5D77F' : 'rgba(212,175,55,0.6)'
+    }; color:${
+      isSelected ? '#FFF5DA' : '#F5D77F'
+    }; font-size:10px; font-weight:700; white-space:nowrap; box-shadow:0 4px 12px rgba(0,0,0,0.75); display:flex; align-items:center; gap:4px;">
+      <span>${featuredStar}${shortName}</span>
+      <span style="color:#E5C07B; font-size:9px;">• ${ratingText} ★</span>
     </div>
   `;
-
-  return L.divIcon({
-    className: 'ilove-custom-pin',
-    html,
-    iconSize: [0, 0],
-    iconAnchor: [0, 0]
-  });
+  return el;
 }
 
-function buildUserGpsBeaconIcon(hasRealGps = false) {
+function createUserGpsBeaconElement(hasRealGps = false) {
   const label = hasRealGps ? 'Tu ubicación GPS' : 'Centro de zona';
-  const html = `
-    <div style="display:flex; flex-direction:column; align-items:center; transform: translate(-50%, -50%);">
-      <div style="position:relative; width:28px; height:28px; display:flex; align-items:center; justify-content:center;">
-        <div style="position:absolute; inset:0; border-radius:999px; background:rgba(59,130,246,0.28); animation: ping 1.8s cubic-bezier(0,0,0.2,1) infinite;"></div>
-        <div style="width:14px; height:14px; border-radius:999px; background:#2563EB; border:2.5px solid #FFFFFF; box-shadow:0 0 12px rgba(59,130,246,0.85);"></div>
-      </div>
-      <div style="margin-top:4px; padding:2px 8px; border-radius:8px; background:rgba(11,11,14,0.9); border:1px solid rgba(255,255,255,0.15); color:#F5F5F7; font-size:10px; font-weight:600; white-space:nowrap;">
-        ${label}
-      </div>
+  const el = document.createElement('div');
+  el.style.cssText =
+    'display:flex; flex-direction:column; align-items:center; pointer-events:none; user-select:none;';
+  el.innerHTML = `
+    <div style="position:relative; width:28px; height:28px; display:flex; align-items:center; justify-content:center;">
+      <div style="position:absolute; inset:0; border-radius:999px; background:rgba(59,130,246,0.28); animation: ping 1.8s cubic-bezier(0,0,0.2,1) infinite;"></div>
+      <div style="width:14px; height:14px; border-radius:999px; background:#2563EB; border:2.5px solid #FFFFFF; box-shadow:0 0 12px rgba(59,130,246,0.85);"></div>
+    </div>
+    <div style="margin-top:4px; padding:2px 8px; border-radius:8px; background:rgba(11,11,14,0.92); border:1px solid rgba(255,255,255,0.16); color:#F5F5F7; font-size:10px; font-weight:600; white-space:nowrap;">
+      ${label}
     </div>
   `;
-
-  return L.divIcon({
-    className: 'ilove-custom-pin',
-    html,
-    iconSize: [0, 0],
-    iconAnchor: [0, 0]
-  });
+  return el;
 }
 
 export default function MapView({
@@ -125,6 +115,7 @@ export default function MapView({
   const [mapLayer, setMapLayer] = useState('dark-gold'); // 'dark-gold' | 'satellite'
   const [mode, setMode] = useState(comercio ? 'route' : initialMode);
   const [activeBusiness, setActiveBusiness] = useState(comercio);
+  const [styleRevision, setStyleRevision] = useState(0);
 
   // Estados interactivos para el Modo Exploración
   const [radiusKm, setRadiusKm] = useState(5.0); // 0.5 | 1.0 | 2.0 | 5.0
@@ -132,16 +123,15 @@ export default function MapView({
   const [selectedExploreBusiness, setSelectedExploreBusiness] = useState(null);
   const [isFiltersExpanded, setIsFiltersExpanded] = useState(false);
 
-  // GPS local en vivo (toma userCoords de App o permite actualizarlo desde la brújula)
+  // GPS local en vivo
   const [liveCoords, setLiveCoords] = useState(userCoords);
   const [mapToast, setMapToast] = useState(null);
   const [routeSummary, setRouteSummary] = useState(null);
 
-  // Referencias del motor Leaflet real
+  // Referencias del motor vectorial MapLibre GL
   const mapContainerRef = useRef(null);
   const mapInstanceRef = useRef(null);
-  const tileLayerRef = useRef(null);
-  const overlayGroupRef = useRef(null);
+  const markersRef = useRef([]);
 
   useEffect(() => {
     if (userCoords) setLiveCoords(userCoords);
@@ -162,7 +152,7 @@ export default function MapView({
     setTimeout(() => setMapToast(null), 2400);
   };
 
-  // Coordenada base de referencia (GPS del usuario si está dentro de la zona o centro de la localidad activa)
+  // Coordenada base de referencia
   const zoneCenter = useMemo(
     () => ({
       lat: Number(currentZone?.latCentro ?? -31.4241),
@@ -208,191 +198,279 @@ export default function MapView({
       .sort((a, b) => (a.distanciaKm ?? 999) - (b.distanciaKm ?? 999));
   }, [allComercios, currentZone, radarOrigin, radiusKm, selectedCategory]);
 
-  // 1. Inicializar Mapa Real Leaflet (1 sola vez al montar)
+  // 1. Inicializar Mapa Vectorial Real MapLibre GL (1 sola vez al montar)
   useEffect(() => {
-    if (!mapContainerRef.current || mapInstanceRef.current) return;
+    if (!mapContainerRef.current || mapInstanceRef.current) return undefined;
+    let isCancelled = false;
 
-    const map = L.map(mapContainerRef.current, {
-      center: [radarOrigin.lat, radarOrigin.lng],
-      zoom: 14,
-      zoomControl: false,
-      attributionControl: true
+    getLatitudDarkGoldStyle().then((style) => {
+      if (isCancelled || !mapContainerRef.current) return;
+
+      const map = new maplibregl.Map({
+        container: mapContainerRef.current,
+        style,
+        center: [radarOrigin.lng, radarOrigin.lat],
+        zoom: 13.8,
+        attributionControl: false
+      });
+
+      map.addControl(
+        new maplibregl.AttributionControl({ compact: true }),
+        'bottom-left'
+      );
+
+      map.on('click', () => {
+        setSelectedExploreBusiness(null);
+      });
+
+      map.on('style.load', () => {
+        setStyleRevision((r) => r + 1);
+      });
+
+      mapInstanceRef.current = map;
+      setTimeout(() => map.resize(), 180);
     });
-
-    const initialTileLayer = L.tileLayer(DARK_GOLD_TILES_URL, {
-      attribution: '&copy; OpenStreetMap',
-      maxZoom: 19
-    }).addTo(map);
-
-    const overlayGroup = L.layerGroup().addTo(map);
-
-    map.on('click', () => {
-      setSelectedExploreBusiness(null);
-    });
-
-    mapInstanceRef.current = map;
-    tileLayerRef.current = initialTileLayer;
-    overlayGroupRef.current = overlayGroup;
-
-    // Asegura el tamaño correcto dentro del contenedor móvil
-    setTimeout(() => map.invalidateSize(), 150);
 
     return () => {
-      map.remove();
-      mapInstanceRef.current = null;
-      tileLayerRef.current = null;
-      overlayGroupRef.current = null;
+      isCancelled = true;
+      markersRef.current.forEach((m) => m.remove());
+      markersRef.current = [];
+      if (mapInstanceRef.current) {
+        mapInstanceRef.current.remove();
+        mapInstanceRef.current = null;
+      }
     };
   }, []);
 
-  // 2. Cambiar capa en vivo (Dark Luxury & Gold ↔ Satelital Real)
+  // 2. Cambiar estilo en vivo (Dark Luxury & Gold Vectorial ↔ Satélite Real)
+  const prevLayerRef = useRef('dark-gold');
   useEffect(() => {
     const map = mapInstanceRef.current;
-    if (!map) return;
+    if (!map || prevLayerRef.current === mapLayer) return;
+    prevLayerRef.current = mapLayer;
 
-    if (tileLayerRef.current) {
-      map.removeLayer(tileLayerRef.current);
-    }
+    let cancelled = false;
+    const switchStyle = async () => {
+      const nextStyle =
+        mapLayer === 'satellite'
+          ? getLatitudSatelliteStyle()
+          : await getLatitudDarkGoldStyle();
+      if (!cancelled && mapInstanceRef.current) {
+        mapInstanceRef.current.setStyle(nextStyle);
+      }
+    };
+    switchStyle();
 
-    const nextUrl =
-      mapLayer === 'satellite' ? SATELLITE_TILES_URL : DARK_GOLD_TILES_URL;
-    const nextAttribution =
-      mapLayer === 'satellite'
-        ? '&copy; Esri World Imagery'
-        : '&copy; OpenStreetMap';
-
-    tileLayerRef.current = L.tileLayer(nextUrl, {
-      attribution: nextAttribution,
-      maxZoom: 19
-    }).addTo(map);
+    return () => {
+      cancelled = true;
+    };
   }, [mapLayer]);
 
-  // 3. Centrar cámara cuando cambia la ciudad activa
+  // 3. Renderizar Radar, Pines Dorados 3D y Rutas Reales en WebGL
   useEffect(() => {
     const map = mapInstanceRef.current;
-    if (!map || mode === 'route') return;
-    map.setView([radarOrigin.lat, radarOrigin.lng], radiusKm <= 1 ? 15 : radiusKm <= 2 ? 14 : 13, {
-      animate: true
-    });
-  }, [currentZone?.id, radarOrigin.lat, radarOrigin.lng, radiusKm, mode]);
+    if (!map || !map.isStyleLoaded()) return undefined;
 
-  // 4. Renderizar Pines Reales, Punto Azul GPS, Radar Dorado y Ruta Real
-  useEffect(() => {
-    const map = mapInstanceRef.current;
-    const group = overlayGroupRef.current;
-    if (!map || !group) return;
+    // Limpiar marcadores previos
+    markersRef.current.forEach((m) => m.remove());
+    markersRef.current = [];
 
-    group.clearLayers();
+    // Limpiar capas GeoJSON previas (radar y ruta)
+    const cleanupLayerAndSource = (layerIds, sourceId) => {
+      layerIds.forEach((lid) => {
+        if (map.getLayer(lid)) map.removeLayer(lid);
+      });
+      if (map.getSource(sourceId)) map.removeSource(sourceId);
+    };
 
-    // A. Punto Azul GPS del Usuario (o Centro de la Localidad)
-    L.marker([radarOrigin.lat, radarOrigin.lng], {
-      icon: buildUserGpsBeaconIcon(isUserNearActiveZone),
-      interactive: false,
-      zIndexOffset: 500
-    }).addTo(group);
+    cleanupLayerAndSource(['latitud-radar-fill', 'latitud-radar-line'], 'latitud-radar');
+    cleanupLayerAndSource(['latitud-route-glow', 'latitud-route-line'], 'latitud-route');
 
-    // B. MODO EXPLORAR: Círculo de Radar Real + Pines Dorados Interactivos
+    // Baliza GPS del usuario / centro de zona
+    const userMarker = new maplibregl.Marker({
+      element: createUserGpsBeaconElement(isUserNearActiveZone),
+      anchor: 'center'
+    })
+      .setLngLat([radarOrigin.lng, radarOrigin.lat])
+      .addTo(map);
+    markersRef.current.push(userMarker);
+
     if (mode === 'explore') {
-      setRouteSummary(null);
+      // Círculo geodésico real de radar (500m, 1km, 2km, 5km)
+      const radarGeoJson = buildRadarCircleGeoJson(
+        radarOrigin.lat,
+        radarOrigin.lng,
+        radiusKm
+      );
 
-      L.circle([radarOrigin.lat, radarOrigin.lng], {
-        radius: radiusKm * 1000,
-        color: '#D4AF37',
-        weight: 1.5,
-        opacity: 0.6,
-        dashArray: '6 6',
-        fillColor: '#D4AF37',
-        fillOpacity: 0.06,
-        interactive: false
-      }).addTo(group);
+      map.addSource('latitud-radar', {
+        type: 'geojson',
+        data: radarGeoJson
+      });
 
+      map.addLayer({
+        id: 'latitud-radar-fill',
+        type: 'fill',
+        source: 'latitud-radar',
+        paint: {
+          'fill-color': '#D4AF37',
+          'fill-opacity': 0.08
+        }
+      });
+
+      map.addLayer({
+        id: 'latitud-radar-line',
+        type: 'line',
+        source: 'latitud-radar',
+        paint: {
+          'line-color': '#D4AF37',
+          'line-width': 1.8,
+          'line-opacity': 0.7,
+          'line-dasharray': [4, 4]
+        }
+      });
+
+      // Pines dorados de comercios filtrados
       filteredComercios.forEach((biz) => {
         const lat = Number(biz.coordenadas?.lat);
         const lng = Number(biz.coordenadas?.lng);
         if (Number.isNaN(lat) || Number.isNaN(lng)) return;
 
-        const isSelected = selectedExploreBusiness?.id === biz.id;
-        const marker = L.marker([lat, lng], {
-          icon: buildGoldBusinessMarkerIcon(biz, isSelected),
-          zIndexOffset: isSelected ? 900 : biz.esPremium ? 400 : 200
-        }).addTo(group);
-
-        marker.on('click', (e) => {
-          L.DomEvent.stopPropagation(e);
-          setSelectedExploreBusiness((prev) => (prev?.id === biz.id ? null : biz));
+        const isSel = selectedExploreBusiness?.id === biz.id;
+        const el = createGoldBusinessMarkerElement(biz, isSel);
+        el.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          setSelectedExploreBusiness(biz);
+          map.flyTo({
+            center: [lng, lat],
+            zoom: Math.max(map.getZoom(), 15),
+            duration: 600
+          });
         });
+
+        const marker = new maplibregl.Marker({
+          element: el,
+          anchor: 'bottom'
+        })
+          .setLngLat([lng, lat])
+          .addTo(map);
+        markersRef.current.push(marker);
       });
-      return;
+
+      if (!selectedExploreBusiness) {
+        const targetZoom =
+          radiusKm <= 0.5 ? 15.2 : radiusKm <= 1 ? 14.3 : radiusKm <= 2 ? 13.4 : 12.2;
+        map.flyTo({
+          center: [radarOrigin.lng, radarOrigin.lat],
+          zoom: targetZoom,
+          duration: 650
+        });
+      }
+      return undefined;
     }
 
-    // C. MODO RUTA: Pin Destino + Trazado de Ruta Dorada Real (OSRM peatonal + fallback directo)
+    // MODO RUTA GUIADA
     if (mode === 'route' && activeBusiness) {
       const destLat = Number(activeBusiness.coordenadas?.lat ?? zoneCenter.lat);
       const destLng = Number(activeBusiness.coordenadas?.lng ?? zoneCenter.lng);
 
-      L.marker([destLat, destLng], {
-        icon: buildGoldBusinessMarkerIcon(activeBusiness, true),
-        zIndexOffset: 900
-      }).addTo(group);
+      const destEl = createGoldBusinessMarkerElement(activeBusiness, true);
+      const destMarker = new maplibregl.Marker({
+        element: destEl,
+        anchor: 'bottom'
+      })
+        .setLngLat([destLng, destLat])
+        .addTo(map);
+      markersRef.current.push(destMarker);
 
-      const fallbackLine = L.polyline(
-        [
-          [radarOrigin.lat, radarOrigin.lng],
-          [destLat, destLng]
-        ],
-        {
-          color: '#D4AF37',
-          weight: 5,
-          opacity: 0.85,
-          dashArray: '8 8'
-        }
-      ).addTo(group);
-
-      const bounds = L.latLngBounds(
-        [radarOrigin.lat, radarOrigin.lng],
-        [destLat, destLng]
-      );
-      map.fitBounds(bounds, { padding: [70, 140], maxZoom: 16 });
-
-      const straightDistKm = calculateDistanceKm(
+      const directDistKm = calculateDistanceKm(
         radarOrigin.lat,
         radarOrigin.lng,
         destLat,
         destLng
       );
       setRouteSummary({
-        distanciaTexto: formatDistanceLabel(straightDistKm),
-        detalle: 'Ruta sugerida en tiempo real'
+        distanciaTexto: formatDistanceLabel(directDistKm),
+        detalle: isUserNearActiveZone
+          ? 'Desde tu ubicación GPS actual'
+          : `Desde el centro de ${currentZone?.nombre || 'la localidad'}`
       });
 
-      // Intentamos trazar el recorrido exacto por calles usando OSRM gratuito (sin API key)
+      const drawRouteCoords = (lngLatCoords) => {
+        if (!mapInstanceRef.current || !mapInstanceRef.current.isStyleLoaded()) return;
+        const geoJson = {
+          type: 'Feature',
+          geometry: {
+            type: 'LineString',
+            coordinates: lngLatCoords
+          },
+          properties: {}
+        };
+
+        const existingSource = mapInstanceRef.current.getSource('latitud-route');
+        if (existingSource) {
+          existingSource.setData(geoJson);
+        } else {
+          mapInstanceRef.current.addSource('latitud-route', {
+            type: 'geojson',
+            data: geoJson
+          });
+
+          mapInstanceRef.current.addLayer({
+            id: 'latitud-route-glow',
+            type: 'line',
+            source: 'latitud-route',
+            layout: { 'line-join': 'round', 'line-cap': 'round' },
+            paint: {
+              'line-color': '#D4AF37',
+              'line-width': 8,
+              'line-opacity': 0.25
+            }
+          });
+
+          mapInstanceRef.current.addLayer({
+            id: 'latitud-route-line',
+            type: 'line',
+            source: 'latitud-route',
+            layout: { 'line-join': 'round', 'line-cap': 'round' },
+            paint: {
+              'line-color': '#F5D77F',
+              'line-width': 4,
+              'line-opacity': 0.95,
+              'line-dasharray': [2, 1.5]
+            }
+          });
+        }
+      };
+
+      // Línea inicial directa inmediata
+      drawRouteCoords([
+        [radarOrigin.lng, radarOrigin.lat],
+        [destLng, destLat]
+      ]);
+
+      // Ajustar cámara para ver origen y destino completos
+      const bounds = new maplibregl.LngLatBounds()
+        .extend([radarOrigin.lng, radarOrigin.lat])
+        .extend([destLng, destLat]);
+      map.fitBounds(bounds, {
+        padding: { top: 120, bottom: 200, left: 55, right: 55 },
+        maxZoom: 16,
+        duration: 700
+      });
+
+      // Solicitar recorrido real caminando por calles vía OSRM (100% gratis)
       let cancelled = false;
-      fetch(
-        `https://router.project-osrm.org/route/v1/foot/${radarOrigin.lng},${radarOrigin.lat};${destLng},${destLat}?overview=full&geometries=geojson`
-      )
+      const osrmUrl = `https://router.project-osrm.org/route/v1/foot/${radarOrigin.lng},${radarOrigin.lat};${destLng},${destLat}?overview=full&geometries=geojson`;
+
+      fetch(osrmUrl)
         .then((res) => (res.ok ? res.json() : null))
         .then((data) => {
           if (cancelled || !data?.routes?.[0]?.geometry?.coordinates) return;
           const route = data.routes[0];
-          const latLngs = route.geometry.coordinates.map(([lng, lat]) => [lat, lng]);
+          drawRouteCoords(route.geometry.coordinates);
 
-          group.removeLayer(fallbackLine);
-
-          // Halo dorado inferior
-          L.polyline(latLngs, {
-            color: '#D4AF37',
-            weight: 10,
-            opacity: 0.3
-          }).addTo(group);
-
-          // Línea dorada principal por las calles reales
-          L.polyline(latLngs, {
-            color: '#F5D77F',
-            weight: 4.5,
-            opacity: 0.95
-          }).addTo(group);
-
-          const km = Math.round((route.distance / 1000) * 100) / 100;
+          const km = route.distance / 1000;
           const mins = Math.max(1, Math.round(route.duration / 60));
           setRouteSummary({
             distanciaTexto:
@@ -403,14 +481,16 @@ export default function MapView({
           });
         })
         .catch(() => {
-          // Si no hay conexión con OSRM, queda visible la línea dorada directa
+          // Si OSRM no responde, queda la línea dorada directa
         });
 
       return () => {
         cancelled = true;
       };
     }
+    return undefined;
   }, [
+    styleRevision,
     mode,
     radarOrigin.lat,
     radarOrigin.lng,
@@ -419,10 +499,11 @@ export default function MapView({
     filteredComercios,
     selectedExploreBusiness,
     activeBusiness,
-    zoneCenter
+    zoneCenter,
+    currentZone?.nombre
   ]);
 
-  // Botón Brújula: Recentrar en el GPS real del dispositivo
+  // Botón Recentrar GPS real
   const handleRecenterGps = () => {
     const map = mapInstanceRef.current;
     if (navigator.geolocation) {
@@ -437,25 +518,37 @@ export default function MapView({
             onUpdateUserCoords(nextCoords);
           }
           if (map) {
-            map.flyTo([nextCoords.lat, nextCoords.lng], 15, { duration: 0.8 });
+            map.flyTo({
+              center: [nextCoords.lng, nextCoords.lat],
+              zoom: 15,
+              duration: 750
+            });
           }
           showToast('Ubicación GPS actualizada');
         },
         () => {
           if (map) {
-            map.flyTo([radarOrigin.lat, radarOrigin.lng], 14, { duration: 0.7 });
+            map.flyTo({
+              center: [radarOrigin.lng, radarOrigin.lat],
+              zoom: 14,
+              duration: 650
+            });
           }
           showToast(`Centrado en ${currentZone?.nombre || 'tu zona'}`);
         },
         { enableHighAccuracy: true, timeout: 5000 }
       );
     } else if (map) {
-      map.flyTo([radarOrigin.lat, radarOrigin.lng], 14, { duration: 0.7 });
+      map.flyTo({
+        center: [radarOrigin.lng, radarOrigin.lat],
+        zoom: 14,
+        duration: 650
+      });
       showToast(`Centrado en ${currentZone?.nombre || 'tu zona'}`);
     }
   };
 
-  // Botón gratuito externo: Abre navegación giro a giro en la app de Google Maps del celular
+  // Botón gratuito externo: Abre navegación giro a giro en Google Maps del celular
   const handleOpenGoogleMaps = () => {
     if (!activeBusiness) return;
     if (onTrackRouteClick && activeBusiness.id) {
@@ -481,7 +574,7 @@ export default function MapView({
   ];
 
   return (
-    <div className="relative w-full h-full min-h-screen bg-[#07090E] text-[#F5F5F7] flex flex-col justify-between overflow-hidden select-none pb-20">
+    <div className="relative w-full h-full min-h-screen bg-[#0B0B0E] text-[#F5F5F7] flex flex-col justify-between overflow-hidden select-none pb-20">
       {/* Notificación flotante Toast */}
       {mapToast && (
         <div className="fixed top-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-[#141418]/95 border border-[#D4AF37]/70 text-[#F5D77F] text-xs font-bold shadow-2xl animate-fadeIn whitespace-nowrap">
@@ -490,72 +583,75 @@ export default function MapView({
       )}
 
       {/* ========================================================
-          1. HEADER CONDICIONAL (MODO RUTA vs MODO EXPLORAR)
+          1. BARRA SUPERIOR (Cambia según MODO RUTA vs EXPLORAR)
          ======================================================== */}
       {mode === 'route' && activeBusiness ? (
-        /* HEADER MODO RUTA GUIADA (Comercio Específico) */
-        <div className="relative z-30 pt-3 px-4 animate-fadeIn">
-          <div className="bg-[#0B0B0E]/88 backdrop-blur-xl border border-gold-border/50 rounded-3xl p-4 shadow-2xl">
-            <div className="flex items-start justify-between gap-2">
-              <div className="flex items-start gap-2.5 min-w-0">
-                <button
-                  type="button"
-                  onClick={onBack || handleSwitchToExplore}
-                  className="w-8 h-8 rounded-full bg-white/5 border border-white/10 flex items-center justify-center text-gray-300 hover:text-[#E5C07B] shrink-0 mt-0.5 cursor-pointer transition-colors"
-                >
-                  <ChevronLeft className="w-5 h-5" />
-                </button>
-                <div className="min-w-0">
-                  <h1 className="font-serif text-lg font-bold text-[#F5D77F] leading-tight truncate">
-                    {activeBusiness.nombre}
-                  </h1>
-                  <p className="text-[11px] text-gray-300 truncate mt-0.5">
-                    {activeBusiness.direccion || activeBusiness.eslogan}
-                  </p>
-                </div>
-              </div>
-
+        <div className="relative z-30 pt-4 px-4">
+          <div className="bg-[#121318]/95 backdrop-blur-xl border border-gold-border/60 rounded-2xl p-3 flex items-center justify-between gap-2 shadow-xl">
+            <div className="flex items-center gap-2.5 min-w-0">
               <button
                 type="button"
-                onClick={handleSwitchToExplore}
-                className="shrink-0 px-2.5 py-1.5 rounded-xl bg-white/5 border border-white/10 hover:border-gold-border text-[10px] font-bold text-[#E5C07B] cursor-pointer transition-all"
+                onClick={onBack}
+                className="w-8 h-8 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 flex items-center justify-center text-gray-300 hover:text-white cursor-pointer shrink-0"
               >
-                ← Ver todos
+                <ChevronLeft className="w-4 h-4" />
               </button>
+              <div className="min-w-0">
+                <h2 className="font-serif text-sm font-bold text-white truncate">
+                  {activeBusiness.nombre}
+                </h2>
+                <p className="text-[10px] text-[#E5C07B] truncate">
+                  {activeBusiness.direccion || currentZone?.nombre}
+                </p>
+              </div>
             </div>
+
+            <button
+              type="button"
+              onClick={handleSwitchToExplore}
+              className="px-2.5 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-[10px] font-semibold text-gray-200 hover:text-[#F5D77F] transition-colors shrink-0 cursor-pointer"
+            >
+              Ver todos
+            </button>
           </div>
         </div>
       ) : (
-        /* HEADER MODO EXPLORACIÓN (Radar Plegable por Distancia y Rubro) */
-        <div className="relative z-30 pt-3 px-4 animate-fadeIn">
-          <div className="bg-[#0B0B0E]/88 backdrop-blur-xl border border-gold-border/45 rounded-3xl p-3.5 shadow-2xl">
+        <div className="relative z-30 pt-4 px-4">
+          <div className="bg-[#121318]/95 backdrop-blur-xl border border-gold-border/50 rounded-3xl p-3.5 shadow-2xl transition-all duration-300">
             <button
               type="button"
               onClick={() => setIsFiltersExpanded(!isFiltersExpanded)}
-              className="w-full flex items-center justify-between gap-2 cursor-pointer text-left"
+              className="w-full flex items-center justify-between gap-2 text-left cursor-pointer group"
             >
-              <div className="flex items-center gap-2 min-w-0">
-                <div className="w-8 h-8 rounded-xl bg-[#D4AF37]/15 border border-[#D4AF37]/40 flex items-center justify-center text-[#F5D77F] shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div
+                  className={`w-8 h-8 rounded-full border flex items-center justify-center shrink-0 transition-colors ${
+                    isFiltersExpanded
+                      ? 'bg-[#D4AF37] border-[#F5D77F] text-[#0B0B0E]'
+                      : 'bg-[#D4AF37]/15 border-[#D4AF37]/40 text-[#E5C07B]'
+                  }`}
+                >
                   <Filter className="w-4 h-4" />
                 </div>
                 <div className="min-w-0">
-                  <h1 className="font-serif text-sm font-bold text-white leading-tight truncate">
+                  <h2 className="font-serif text-sm font-bold text-white leading-tight truncate">
                     Mapa {currentZone?.nombre || 'Carlos Paz'}
-                  </h1>
-                  <p className="text-[10px] text-[#E5C07B] font-medium truncate">
+                  </h2>
+                  <p className="text-[11px] text-[#E5C07B] truncate mt-0.5">
                     {filteredComercios.length}{' '}
                     {filteredComercios.length === 1 ? 'local' : 'locales'} en radio{' '}
                     {radiusKm < 1 ? `${radiusKm * 1000} m` : `${radiusKm} km`}
+                    {selectedCategory !== 'all' ? ' • Filtrado' : ''}
                   </p>
                 </div>
               </div>
 
               <div className="flex items-center gap-1.5 shrink-0">
-                <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-[9px] font-bold uppercase">
-                  En vivo
+                <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-[9px] font-bold text-emerald-400">
+                  EN VIVO
                 </span>
                 <ChevronDown
-                  className={`w-4 h-4 text-[#E5C07B] transition-transform duration-200 ${
+                  className={`w-4 h-4 text-[#E5C07B] transition-transform duration-300 ${
                     isFiltersExpanded ? 'rotate-180' : ''
                   }`}
                 />
@@ -563,35 +659,41 @@ export default function MapView({
             </button>
 
             {isFiltersExpanded && (
-              <div className="mt-3 pt-3 border-t border-white/10 space-y-3 animate-fadeIn">
-                {/* Selector de Radio en KM */}
-                <div className="grid grid-cols-4 gap-1.5">
-                  {[
-                    { km: 0.5, label: '500 m' },
-                    { km: 1.0, label: '1 km' },
-                    { km: 2.0, label: '2 km' },
-                    { km: 5.0, label: '5 km' }
-                  ].map((opt) => {
-                    const isActive = radiusKm === opt.km;
-                    return (
-                      <button
-                        key={opt.km}
-                        type="button"
-                        onClick={() => setRadiusKm(opt.km)}
-                        className={`py-1.5 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
-                          isActive
-                            ? 'bg-gradient-to-r from-[#F5D77F] via-[#D4AF37] to-[#B8860B] text-[#0B0B0E] shadow-sm'
-                            : 'bg-white/5 border border-white/10 text-gray-300 hover:text-white'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    );
-                  })}
+              <div className="space-y-3 pt-3 mt-3 border-t border-white/10 animate-fadeIn">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-semibold text-gray-400 uppercase tracking-wider shrink-0">
+                    Distancia:
+                  </span>
+                  <div className="flex gap-1.5">
+                    {[
+                      { val: 0.5, label: '500m' },
+                      { val: 1.0, label: '1 km' },
+                      { val: 2.0, label: '2 km' },
+                      { val: 5.0, label: '5 km' }
+                    ].map((r) => {
+                      const active = radiusKm === r.val;
+                      return (
+                        <button
+                          key={r.val}
+                          type="button"
+                          onClick={() => {
+                            setRadiusKm(r.val);
+                            setSelectedExploreBusiness(null);
+                          }}
+                          className={`px-2.5 py-1 rounded-full text-[10px] font-bold transition-all cursor-pointer ${
+                            active
+                              ? 'bg-gradient-to-r from-[#F5D77F] via-[#D4AF37] to-[#B8860B] text-[#0B0B0E] shadow-sm'
+                              : 'bg-white/5 border border-white/10 text-gray-400 hover:text-white'
+                          }`}
+                        >
+                          {r.label}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
 
-                {/* Píldoras de los 5 Rubros Oficiales */}
-                <div className="flex flex-wrap justify-center gap-1.5">
+                <div className="grid grid-cols-3 gap-1.5 pt-1">
                   {categoryFilterList.map((cat) => {
                     const isActive = selectedCategory === cat.id;
                     return (
@@ -599,7 +701,7 @@ export default function MapView({
                         key={cat.id}
                         type="button"
                         onClick={() => setSelectedCategory(cat.id)}
-                        className={`px-3 py-1 rounded-full text-[11px] whitespace-nowrap transition-all cursor-pointer text-center ${
+                        className={`px-3 py-1 rounded-full text-[11px] whitespace-nowrap transition-all cursor-pointer text-center truncate ${
                           isActive
                             ? 'bg-[#D4AF37]/25 border border-[#D4AF37] text-[#F5D77F] font-bold shadow-sm'
                             : 'bg-white/5 border border-white/10 text-gray-400 hover:text-gray-200 hover:border-white/20'
@@ -617,22 +719,20 @@ export default function MapView({
       )}
 
       {/* ========================================================
-          2. CAPA DEL MAPA CALLEJERO REAL (LEAFLET + DARK GOLD / SATÉLITE)
+          2. CAPA VECTORIAL REAL (MAPLIBRE GL + OPENFREEMAP DARK GOLD)
          ======================================================== */}
       <div className="absolute inset-0 z-0 overflow-hidden">
         <div
           ref={mapContainerRef}
-          className={`w-full h-full ilove-leaflet-map ${
-            mapLayer === 'satellite' ? 'ilove-map-satellite' : 'ilove-map-dark-gold'
-          }`}
+          className="w-full h-full latitud-vector-map"
         />
 
-        {/* Viñeta oscura sutil superior/inferior para máxima legibilidad de los paneles flotantes */}
+        {/* Viñeta oscura sutil superior/inferior */}
         <div className="absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-[#0B0B0E]/80 to-transparent pointer-events-none z-10" />
-        <div className="absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-[#07090E]/85 to-transparent pointer-events-none z-10" />
+        <div className="absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-[#0B0B0E]/85 to-transparent pointer-events-none z-10" />
 
-        {/* Controles Flotantes Funcionales a la Derecha (Zoom +/-, Recentrar GPS y Cambiar Capa) */}
-        <div className="absolute bottom-44 right-4 z-[500] flex flex-col gap-2">
+        {/* Controles Flotantes Funcionales a la Derecha (Zoom +/-, GPS y Satélite) */}
+        <div className="absolute bottom-44 right-4 z-20 flex flex-col gap-2">
           <div className="flex flex-col rounded-2xl bg-[#121318]/92 backdrop-blur-md border border-gold-border/60 shadow-xl overflow-hidden">
             <button
               type="button"
@@ -694,7 +794,7 @@ export default function MapView({
             </div>
             <div className="min-w-0 flex-1">
               <p className="text-xs font-bold text-white truncate">
-                Mapa real listo en {currentZone?.nombre || 'Carlos Paz'}
+                Mapa listo en {currentZone?.nombre || 'Carlos Paz'}
               </p>
               <p className="text-[10px] text-gray-400 leading-snug">
                 Aún no hay comercios cargados en este radio ({radiusKm < 1 ? `${radiusKm * 1000} m` : `${radiusKm} km`}). Cuando se aprueben aparecerán sus pines acá.

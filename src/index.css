@@ -1,4 +1,4 @@
-@import 'leaflet/dist/leaflet.css';
+@import 'maplibre-gl/dist/maplibre-gl.css';
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -51,37 +51,26 @@
 }
 
 /* ============================================================================
-   MAPA INTERACTIVO REAL — ESTÉTICA DARK LUXURY & GOLD (LEAFLET + OPENSTREETMAP)
+   MAPA VECTORIAL REAL — ESTÉTICA DARK LUXURY & GOLD (MAPLIBRE + OPENFREEMAP)
    ============================================================================ */
-.ilove-leaflet-map {
-  background-color: #07090e !important;
+.latitud-vector-map {
+  background-color: #0B0B0E !important;
   font-family: 'Plus Jakarta Sans', Inter, sans-serif;
   isolation: isolate;
 }
 
-/* Transformación Dark Luxury & Gold sobre OpenStreetMap (100% gratis, sin API key ni marcas de agua) */
-.ilove-map-dark-gold .leaflet-tile-pane {
-  filter: invert(100%) hue-rotate(180deg) sepia(30%) saturate(135%) brightness(82%) contrast(98%);
-}
-
-.ilove-map-satellite .leaflet-tile-pane {
-  filter: contrast(106%) brightness(82%) saturate(95%);
-}
-
-/* Atribución compacta y discreta acorde al tema oscuro */
-.ilove-leaflet-map .leaflet-control-attribution {
+.latitud-vector-map .maplibregl-ctrl-attrib {
   background: rgba(11, 11, 14, 0.72) !important;
-  color: rgba(156, 163, 175, 0.7) !important;
+  color: rgba(156, 163, 175, 0.75) !important;
   font-size: 9px !important;
-  padding: 1px 6px !important;
   border-top-left-radius: 8px;
 }
 
-.ilove-leaflet-map .leaflet-control-attribution a {
-  color: rgba(229, 192, 123, 0.8) !important;
+.latitud-vector-map .maplibregl-ctrl-attrib a {
+  color: rgba(229, 192, 123, 0.85) !important;
 }
 
-.ilove-custom-pin {
-  background: transparent !important;
-  border: none !important;
+.latitud-vector-map .maplibregl-ctrl-attrib-button {
+  background-color: rgba(18, 19, 24, 0.88) !important;
+  filter: invert(0.85);
 }
