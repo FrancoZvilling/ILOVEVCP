@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import {
   Calendar,
   Plus,
@@ -14,8 +14,11 @@ import {
   Theater,
   Trophy,
   Utensils,
-  Ticket,
-  Upload
+  Upload,
+  Pencil,
+  Save,
+  AlertCircle,
+  Loader2
 } from 'lucide-react';
 import { uploadOptimizedWebpImage } from '../../services/storageService';
 
@@ -26,7 +29,7 @@ const EVENT_CATEGORIES = [
   { id: 'gastronomia', label: 'Feria Gastronómica', shortLabel: 'Ferias', icon: Utensils }
 ];
 
-const DEMO_EVENT_IMAGES = [
+const QUICK_EVENT_COVERS = [
   {
     label: 'Recital / Sunset',
     url: 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?auto=format&fit=crop&w=1000&q=80'
@@ -45,116 +48,229 @@ const DEMO_EVENT_IMAGES = [
   }
 ];
 
+function createEmptyEventForm(defaultLocalityId = 'carlos-paz') {
+  return {
+    titulo: '',
+    subtitulo: '',
+    categoria: 'musica',
+    localidadId: defaultLocalityId,
+    fecha: '',
+    dia: '',
+    mes: '',
+    hora: '',
+    lugar: '',
+    direccion: '',
+    esDestacado: true,
+    esGratuito: true,
+    precioLabel: 'Entrada Libre y Gratuita',
+    organizador: '',
+    descripcion: '',
+    imagen: QUICK_EVENT_COVERS[0].url
+  };
+}
+
 export default function AdminEventsView({
   events = [],
   localities = [],
   onCreateEvent,
+  onUpdateEvent,
   onToggleEventFeatured,
   onToggleEventActive,
   onDeleteEvent
 }) {
+  const defaultLocId = localities[0]?.id || 'carlos-paz';
+
   const [selectedCategory, setSelectedCategory] = useState('all');
-  const [showCreateForm, setShowCreateForm] = useState(false);
-  const [toastMessage, setToastMessage] = useState(null);
+  const [localityFilter, setLocalityFilter] = useState('all');
+  const [showForm, setShowForm] = useState(false);
+  const [editingEventId, setEditingEventId] = useState(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+  const [isUploadingImg, setIsUploadingImg] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [toast, setToast] = useState(null);
+  const [eventForm, setEventForm] = useState(() => createEmptyEventForm(defaultLocId));
 
-  const [newEvent, setNewEvent] = useState({
-    titulo: '',
-    subtitulo: '',
-    categoria: 'musica',
-    localidadId: 'carlos-paz',
-    fecha: 'Sábado 6 Dic',
-    dia: '06',
-    mes: 'DIC',
-    hora: '20:30 hs',
-    lugar: 'Costanera del Lago San Roque',
-    direccion: 'Av. Costanera Illia 500, Villa Carlos Paz',
-    esDestacado: true,
-    esGratuito: true,
-    precioLabel: 'Entrada Libre y Gratuita',
-    organizador: 'Secretaría de Turismo y Cultura',
-    descripcion: '',
-    imagen: DEMO_EVENT_IMAGES[0].url
-  });
+  const formRef = useRef(null);
 
-  const showToast = (msg) => {
-    setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 2600);
+  const showToast = (msg, type = 'success') => {
+    setToast({ msg, type });
+    setTimeout(() => setToast(null), 3200);
   };
 
   const featuredCount = events.filter((e) => e.esDestacado).length;
   const activeCount = events.filter((e) => e.activo !== false).length;
 
-  const filteredEvents =
-    selectedCategory === 'all'
-      ? events
-      : events.filter((e) => e.categoria === selectedCategory);
+  const filteredEvents = events.filter((e) => {
+    const matchesCat =
+      selectedCategory === 'all' || e.categoria === selectedCategory;
+    const matchesLoc =
+      localityFilter === 'all' || e.localidadId === localityFilter;
+    return matchesCat && matchesLoc;
+  });
 
-  const handleCreateSubmit = (e) => {
+  const getLocalityName = (locId) => {
+    return localities.find((l) => l.id === locId)?.nombre || 'Sin localidad';
+  };
+
+  const handleOpenCreateForm = () => {
+    if (showForm && !editingEventId) {
+      setShowForm(false);
+      return;
+    }
+    setEditingEventId(null);
+    setEventForm(createEmptyEventForm(defaultLocId));
+    setShowForm(true);
+  };
+
+  const handleStartEditEvent = (evento) => {
+    setConfirmDeleteId(null);
+    setEditingEventId(evento.id);
+    setEventForm({
+      titulo: evento.titulo || '',
+      subtitulo: evento.subtitulo || '',
+      categoria: evento.categoria || 'musica',
+      localidadId: evento.localidadId || defaultLocId,
+      fecha: evento.fecha || '',
+      dia: evento.fechaCorta?.dia || '',
+      mes: evento.fechaCorta?.mes || '',
+      hora: evento.hora || '',
+      lugar: evento.lugar || '',
+      direccion: evento.direccion || '',
+      esDestacado: Boolean(evento.esDestacado),
+      esGratuito: evento.esGratuito !== false,
+      precioLabel:
+        evento.precioLabel ||
+        (evento.esGratuito !== false ? 'Entrada Libre y Gratuita' : ''),
+      organizador: evento.organizador || '',
+      descripcion: evento.descripcion || '',
+      imagen: evento.imagen || QUICK_EVENT_COVERS[0].url
+    });
+    setShowForm(true);
+    setTimeout(() => {
+      formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 60);
+  };
+
+  const handleSubmitForm = async (e) => {
     e.preventDefault();
-    if (!newEvent.titulo.trim()) return;
+    if (!eventForm.titulo.trim() || !eventForm.fecha.trim() || !eventForm.lugar.trim()) {
+      showToast('Completá al menos Título, Fecha y Lugar del evento', 'error');
+      return;
+    }
+
+    if (eventForm.imagen?.startsWith('blob:')) {
+      showToast(
+        'La imagen no se subió a la nube. Volvé a seleccionarla antes de publicar.',
+        'error'
+      );
+      return;
+    }
 
     const catObj =
-      EVENT_CATEGORIES.find((c) => c.id === newEvent.categoria) || EVENT_CATEGORIES[0];
+      EVENT_CATEGORIES.find((c) => c.id === eventForm.categoria) ||
+      EVENT_CATEGORIES[0];
+    const selectedLoc =
+      localities.find((l) => l.id === eventForm.localidadId) || localities[0];
 
-    const created = {
-      id: `evento-${Date.now()}`,
-      localidadId: newEvent.localidadId || 'carlos-paz',
-      titulo: newEvent.titulo.trim(),
+    const payload = {
+      id: editingEventId || `evento-${Date.now()}`,
+      localidadId: eventForm.localidadId || defaultLocId,
+      titulo: eventForm.titulo.trim(),
       subtitulo:
-        newEvent.subtitulo.trim() || `${catObj.label} • Evento Oficial`,
-      categoria: newEvent.categoria,
+        eventForm.subtitulo.trim() || `${catObj.label} • Agenda Oficial`,
+      categoria: eventForm.categoria,
       categoriaLabel: catObj.label,
-      fecha: newEvent.fecha.trim() || 'Sábado 6 Dic',
+      fecha: eventForm.fecha.trim(),
       fechaCorta: {
-        dia: (newEvent.dia || '06').toString().padStart(2, '0'),
-        mes: (newEvent.mes || 'DIC').toUpperCase().slice(0, 3)
+        dia: (eventForm.dia.trim() || '01').padStart(2, '0').slice(0, 2),
+        mes: (eventForm.mes.trim() || 'MES').toUpperCase().slice(0, 3)
       },
-      hora: newEvent.hora.trim() || '20:00 hs',
-      lugar: newEvent.lugar.trim() || 'Costanera Villa Carlos Paz',
-      direccion: newEvent.direccion.trim() || 'Centro, Villa Carlos Paz',
-      coordenadas: { lat: -31.4215, lng: -64.4985 },
-      esDestacado: Boolean(newEvent.esDestacado),
-      esGratuito: Boolean(newEvent.esGratuito),
-      precioLabel:
-        newEvent.precioLabel.trim() ||
-        (newEvent.esGratuito
-          ? 'Entrada Libre y Gratuita'
-          : 'Beneficio Exclusivo Membresía I LOVE'),
+      hora: eventForm.hora.trim() || 'A confirmar',
+      lugar: eventForm.lugar.trim(),
+      direccion:
+        eventForm.direccion.trim() ||
+        `${eventForm.lugar.trim()}, ${selectedLoc?.nombre || ''}`.trim(),
+      coordenadas: {
+        lat: Number(selectedLoc?.latCentro ?? -31.4215),
+        lng: Number(selectedLoc?.lngCentro ?? -64.4985)
+      },
+      esDestacado: Boolean(eventForm.esDestacado),
+      esGratuito: Boolean(eventForm.esGratuito),
+      precioLabel: eventForm.esGratuito
+        ? 'Entrada Libre y Gratuita'
+        : eventForm.precioLabel.trim() || 'Consultar valor de entrada',
       organizador:
-        newEvent.organizador.trim() || 'Secretaría de Turismo y Cultura',
+        eventForm.organizador.trim() || 'Secretaría de Turismo y Cultura',
       descripcion:
-        newEvent.descripcion.trim() ||
-        'Evento oficial de la agenda turística y cultural para disfrutar en familia y con amigos.',
-      imagen: newEvent.imagen || DEMO_EVENT_IMAGES[0].url,
+        eventForm.descripcion.trim() ||
+        'Evento oficial de la agenda turística y cultural.',
+      imagen: eventForm.imagen || QUICK_EVENT_COVERS[0].url,
       tags: [
         catObj.shortLabel,
-        newEvent.esGratuito ? 'Gratuito' : 'Beneficio Miembros',
+        eventForm.esGratuito ? 'Gratuito' : 'Con Entrada',
         'Agenda Oficial'
       ],
       activo: true
     };
 
-    if (onCreateEvent) {
-      onCreateEvent(created);
-    }
+    setIsSubmitting(true);
+    try {
+      const res = editingEventId
+        ? onUpdateEvent
+          ? await onUpdateEvent(editingEventId, payload)
+          : { ok: true }
+        : onCreateEvent
+        ? await onCreateEvent(payload)
+        : { ok: true };
 
-    showToast(`Evento "${created.titulo}" publicado en la cartelera del turista`);
-    setNewEvent({
-      ...newEvent,
-      titulo: '',
-      subtitulo: '',
-      descripcion: ''
-    });
-    setShowCreateForm(false);
+      if (res && res.ok === false) {
+        showToast(
+          `Error al guardar el evento: ${res.error || 'Verificá tu conexión'}`,
+          'error'
+        );
+        return;
+      }
+
+      showToast(
+        editingEventId
+          ? `Evento "${payload.titulo}" actualizado en vivo`
+          : `Evento "${payload.titulo}" publicado en la cartelera`
+      );
+      setEditingEventId(null);
+      setEventForm(createEmptyEventForm(defaultLocId));
+      setShowForm(false);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleConfirmDeleteEvent = async (evento) => {
+    const res = onDeleteEvent ? await onDeleteEvent(evento.id) : { ok: true };
+    setConfirmDeleteId(null);
+    if (res && res.ok === false) {
+      showToast(`No se pudo eliminar: ${res.error || 'Error de servidor'}`, 'error');
+      return;
+    }
+    showToast(`Evento "${evento.titulo}" eliminado de la agenda`);
   };
 
   return (
     <div className="space-y-5 pb-8 animate-fadeIn">
       {/* Notificación flotante */}
-      {toastMessage && (
-        <div className="fixed bottom-24 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-2xl bg-[#1A1A22] border border-[#D4AF37] text-[#F5D77F] text-xs font-bold shadow-[0_10px_30px_rgba(0,0,0,0.85)] flex items-center gap-2 animate-fadeIn">
-          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-          <span>{toastMessage}</span>
+      {toast && (
+        <div
+          className={`fixed bottom-24 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-2xl border text-xs font-bold shadow-[0_10px_30px_rgba(0,0,0,0.85)] flex items-center gap-2 animate-fadeIn max-w-[340px] ${
+            toast.type === 'error'
+              ? 'bg-[#1F1215] border-red-500/50 text-red-200'
+              : 'bg-[#1A1A22] border-[#D4AF37] text-[#F5D77F]'
+          }`}
+        >
+          {toast.type === 'error' ? (
+            <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />
+          ) : (
+            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+          )}
+          <span>{toast.msg}</span>
         </div>
       )}
 
@@ -202,14 +318,14 @@ export default function AdminEventsView({
 
         <button
           type="button"
-          onClick={() => setShowCreateForm(!showCreateForm)}
+          onClick={handleOpenCreateForm}
           className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer shrink-0 ${
-            showCreateForm
+            showForm && !editingEventId
               ? 'bg-white/10 text-gray-300 border border-white/15'
               : 'bg-gradient-to-r from-[#F5D77F] via-[#D4AF37] to-[#B8860B] text-[#0B0B0E] shadow-gold-glow/30'
           }`}
         >
-          {showCreateForm ? (
+          {showForm && !editingEventId ? (
             <>
               <X className="w-3.5 h-3.5" />
               <span>Cerrar</span>
@@ -223,19 +339,32 @@ export default function AdminEventsView({
         </button>
       </div>
 
-      {/* 3. Formulario Plegable: Publicar Evento Municipal */}
-      {showCreateForm && (
+      {/* 3. Formulario Plegable: Crear o Editar Evento Municipal */}
+      {showForm && (
         <form
-          onSubmit={handleCreateSubmit}
+          ref={formRef}
+          onSubmit={handleSubmitForm}
           className="p-4 rounded-3xl bg-gradient-to-b from-[#1A1813] to-[#141418] border border-[#D4AF37]/60 space-y-3.5 shadow-gold-glow/20 animate-fadeIn"
         >
           <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
             <div className="flex items-center gap-2">
               <Sparkles className="w-4 h-4 text-[#F5D77F]" />
               <span className="text-xs font-bold uppercase tracking-wider text-[#F5D77F]">
-                Publicar Nuevo Evento o Noticia
+                {editingEventId
+                  ? 'Editar Evento Publicado'
+                  : 'Publicar Nuevo Evento o Noticia'}
               </span>
             </div>
+            <button
+              type="button"
+              onClick={() => {
+                setShowForm(false);
+                setEditingEventId(null);
+              }}
+              className="text-gray-400 hover:text-white cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
 
           <div className="grid grid-cols-2 gap-2.5">
@@ -247,9 +376,24 @@ export default function AdminEventsView({
                 type="text"
                 required
                 placeholder="Ej: Fiesta Nacional de la Primavera"
-                value={newEvent.titulo}
+                value={eventForm.titulo}
                 onChange={(e) =>
-                  setNewEvent({ ...newEvent, titulo: e.target.value })
+                  setEventForm({ ...eventForm, titulo: e.target.value })
+                }
+                className="w-full px-3 py-2 rounded-xl bg-[#0B0B0E] border border-white/10 text-xs text-white focus:outline-none focus:border-[#D4AF37]"
+              />
+            </div>
+
+            <div className="col-span-2">
+              <label className="text-[10px] text-gray-400 uppercase font-semibold block mb-1">
+                Subtítulo / Destacado breve
+              </label>
+              <input
+                type="text"
+                placeholder="Ej: Bandas en vivo, food trucks y cierre con DJ"
+                value={eventForm.subtitulo}
+                onChange={(e) =>
+                  setEventForm({ ...eventForm, subtitulo: e.target.value })
                 }
                 className="w-full px-3 py-2 rounded-xl bg-[#0B0B0E] border border-white/10 text-xs text-white focus:outline-none focus:border-[#D4AF37]"
               />
@@ -260,14 +404,14 @@ export default function AdminEventsView({
                 Categoría Cultural
               </label>
               <select
-                value={newEvent.categoria}
+                value={eventForm.categoria}
                 onChange={(e) =>
-                  setNewEvent({ ...newEvent, categoria: e.target.value })
+                  setEventForm({ ...eventForm, categoria: e.target.value })
                 }
                 className="w-full px-3 py-2 rounded-xl bg-[#0B0B0E] border border-white/10 text-xs text-white focus:outline-none focus:border-[#D4AF37]"
               >
                 {EVENT_CATEGORIES.map((cat) => (
-                  <option key={cat.id} value={cat.id}>
+                  <option key={cat.id} value={cat.id} className="bg-[#141418]">
                     {cat.label}
                   </option>
                 ))}
@@ -279,14 +423,14 @@ export default function AdminEventsView({
                 Localidad
               </label>
               <select
-                value={newEvent.localidadId}
+                value={eventForm.localidadId}
                 onChange={(e) =>
-                  setNewEvent({ ...newEvent, localidadId: e.target.value })
+                  setEventForm({ ...eventForm, localidadId: e.target.value })
                 }
                 className="w-full px-3 py-2 rounded-xl bg-[#0B0B0E] border border-white/10 text-xs text-white focus:outline-none focus:border-[#D4AF37]"
               >
                 {localities.map((loc) => (
-                  <option key={loc.id} value={loc.id}>
+                  <option key={loc.id} value={loc.id} className="bg-[#141418]">
                     {loc.nombre}
                   </option>
                 ))}
@@ -295,14 +439,15 @@ export default function AdminEventsView({
 
             <div>
               <label className="text-[10px] text-gray-400 uppercase font-semibold block mb-1">
-                Fecha Visible (Texto)
+                Fecha Visible *
               </label>
               <input
                 type="text"
-                placeholder="Ej: Sábado 6 Dic"
-                value={newEvent.fecha}
+                required
+                placeholder="Ej: Sábado 14 Dic"
+                value={eventForm.fecha}
                 onChange={(e) =>
-                  setNewEvent({ ...newEvent, fecha: e.target.value })
+                  setEventForm({ ...eventForm, fecha: e.target.value })
                 }
                 className="w-full px-3 py-2 rounded-xl bg-[#0B0B0E] border border-white/10 text-xs text-white focus:outline-none focus:border-[#D4AF37]"
               />
@@ -316,9 +461,10 @@ export default function AdminEventsView({
                 <input
                   type="text"
                   maxLength={2}
-                  value={newEvent.dia}
+                  placeholder="14"
+                  value={eventForm.dia}
                   onChange={(e) =>
-                    setNewEvent({ ...newEvent, dia: e.target.value })
+                    setEventForm({ ...eventForm, dia: e.target.value })
                   }
                   className="w-full px-2.5 py-2 rounded-xl bg-[#0B0B0E] border border-white/10 text-xs text-white text-center font-bold focus:outline-none focus:border-[#D4AF37]"
                 />
@@ -330,9 +476,13 @@ export default function AdminEventsView({
                 <input
                   type="text"
                   maxLength={3}
-                  value={newEvent.mes}
+                  placeholder="DIC"
+                  value={eventForm.mes}
                   onChange={(e) =>
-                    setNewEvent({ ...newEvent, mes: e.target.value.toUpperCase() })
+                    setEventForm({
+                      ...eventForm,
+                      mes: e.target.value.toUpperCase()
+                    })
                   }
                   className="w-full px-2.5 py-2 rounded-xl bg-[#0B0B0E] border border-white/10 text-xs text-white text-center font-bold uppercase focus:outline-none focus:border-[#D4AF37]"
                 />
@@ -346,9 +496,9 @@ export default function AdminEventsView({
               <input
                 type="text"
                 placeholder="Ej: 20:30 hs"
-                value={newEvent.hora}
+                value={eventForm.hora}
                 onChange={(e) =>
-                  setNewEvent({ ...newEvent, hora: e.target.value })
+                  setEventForm({ ...eventForm, hora: e.target.value })
                 }
                 className="w-full px-3 py-2 rounded-xl bg-[#0B0B0E] border border-white/10 text-xs text-white focus:outline-none focus:border-[#D4AF37]"
               />
@@ -356,14 +506,45 @@ export default function AdminEventsView({
 
             <div>
               <label className="text-[10px] text-gray-400 uppercase font-semibold block mb-1">
-                Predio / Lugar
+                Predio / Lugar *
               </label>
               <input
                 type="text"
+                required
                 placeholder="Ej: Parque de Asistencia"
-                value={newEvent.lugar}
+                value={eventForm.lugar}
                 onChange={(e) =>
-                  setNewEvent({ ...newEvent, lugar: e.target.value })
+                  setEventForm({ ...eventForm, lugar: e.target.value })
+                }
+                className="w-full px-3 py-2 rounded-xl bg-[#0B0B0E] border border-white/10 text-xs text-white focus:outline-none focus:border-[#D4AF37]"
+              />
+            </div>
+
+            <div>
+              <label className="text-[10px] text-gray-400 uppercase font-semibold block mb-1">
+                Dirección exacta
+              </label>
+              <input
+                type="text"
+                placeholder="Ej: Av. Costanera Illia 500"
+                value={eventForm.direccion}
+                onChange={(e) =>
+                  setEventForm({ ...eventForm, direccion: e.target.value })
+                }
+                className="w-full px-3 py-2 rounded-xl bg-[#0B0B0E] border border-white/10 text-xs text-white focus:outline-none focus:border-[#D4AF37]"
+              />
+            </div>
+
+            <div>
+              <label className="text-[10px] text-gray-400 uppercase font-semibold block mb-1">
+                Organizador
+              </label>
+              <input
+                type="text"
+                placeholder="Ej: Secretaría de Turismo"
+                value={eventForm.organizador}
+                onChange={(e) =>
+                  setEventForm({ ...eventForm, organizador: e.target.value })
                 }
                 className="w-full px-3 py-2 rounded-xl bg-[#0B0B0E] border border-white/10 text-xs text-white focus:outline-none focus:border-[#D4AF37]"
               />
@@ -376,57 +557,89 @@ export default function AdminEventsView({
               <textarea
                 rows={2}
                 placeholder="Describí los artistas, actividades o beneficios del evento..."
-                value={newEvent.descripcion}
+                value={eventForm.descripcion}
                 onChange={(e) =>
-                  setNewEvent({ ...newEvent, descripcion: e.target.value })
+                  setEventForm({ ...eventForm, descripcion: e.target.value })
                 }
                 className="w-full px-3 py-2 rounded-xl bg-[#0B0B0E] border border-white/10 text-xs text-white focus:outline-none focus:border-[#D4AF37] resize-none"
               />
             </div>
 
-            {/* Selector Rápido o Subida Real de Imagen de Portada (.webp HD) */}
+            {/* Vista Previa + Subida Real de Imagen de Portada (.webp HD a Supabase Storage) */}
             <div className="col-span-2 space-y-2">
               <div className="flex items-center justify-between">
                 <span className="text-[10px] text-gray-400 uppercase font-semibold">
-                  Foto de Portada (.webp HD auto):
+                  Foto de Portada (.webp HD):
                 </span>
                 <label className="px-2.5 py-1 rounded-xl bg-[#221D12] border border-[#D4AF37]/50 hover:border-[#D4AF37] text-[10px] font-bold text-[#F5D77F] flex items-center gap-1 cursor-pointer transition-all">
-                  <Upload className="w-3 h-3" />
-                  <span>Subir desde dispositivo</span>
+                  {isUploadingImg ? (
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                  ) : (
+                    <Upload className="w-3 h-3" />
+                  )}
+                  <span>
+                    {isUploadingImg ? 'Subiendo...' : 'Subir desde dispositivo'}
+                  </span>
                   <input
                     type="file"
                     accept="image/*"
+                    disabled={isUploadingImg}
                     onChange={async (e) => {
                       const file = e.target.files?.[0];
                       if (!file) return;
+                      setIsUploadingImg(true);
                       try {
                         const result = await uploadOptimizedWebpImage(
                           file,
                           'eventos-fotos'
                         );
-                        setNewEvent({ ...newEvent, imagen: result.url });
+                        setEventForm((prev) => ({ ...prev, imagen: result.url }));
                         showToast(
-                          `Imagen optimizada a .WEBP HD (${result.optimizedSizeKb} KB${
-                            result.savingsPercent > 0 ? ` • -${result.savingsPercent}%` : ''
+                          `Imagen subida en .WEBP HD (${result.optimizedSizeKb} KB${
+                            result.savingsPercent > 0
+                              ? ` • -${result.savingsPercent}%`
+                              : ''
                           })`
                         );
-                      } catch {
-                        showToast('No se pudo procesar la imagen seleccionada');
+                      } catch (err) {
+                        showToast(
+                          err?.message || 'No se pudo subir la imagen seleccionada',
+                          'error'
+                        );
+                      } finally {
+                        setIsUploadingImg(false);
+                        e.target.value = '';
                       }
-                      e.target.value = '';
                     }}
                     className="hidden"
                   />
                 </label>
               </div>
+
+              {/* Vista previa en vivo de la portada actual */}
+              {eventForm.imagen && (
+                <div className="relative h-28 w-full rounded-2xl overflow-hidden border border-white/10 bg-[#0B0B0E]">
+                  <img
+                    src={eventForm.imagen}
+                    alt="Vista previa portada"
+                    className="w-full h-full object-cover"
+                  />
+                  <span className="absolute bottom-1.5 right-2 px-2 py-0.5 rounded-md bg-black/75 text-[9px] text-[#F5D77F] font-semibold">
+                    Vista previa portada
+                  </span>
+                </div>
+              )}
+
               <div className="flex gap-1.5 overflow-x-auto pt-1 pb-1.5 scrollbar-none">
-                {DEMO_EVENT_IMAGES.map((img) => (
+                {QUICK_EVENT_COVERS.map((img) => (
                   <button
                     key={img.label}
                     type="button"
-                    onClick={() => setNewEvent({ ...newEvent, imagen: img.url })}
+                    onClick={() =>
+                      setEventForm({ ...eventForm, imagen: img.url })
+                    }
                     className={`shrink-0 px-2.5 py-1.5 rounded-xl text-[10px] font-semibold transition-all cursor-pointer border ${
-                      newEvent.imagen === img.url
+                      eventForm.imagen === img.url
                         ? 'bg-[#D4AF37]/20 border-[#D4AF37] text-[#F5D77F]'
                         : 'bg-[#0B0B0E] border-white/10 text-gray-400 hover:text-white'
                     }`}
@@ -442,14 +655,16 @@ export default function AdminEventsView({
               <label className="flex items-center gap-2 p-2.5 rounded-xl bg-[#0B0B0E] border border-white/10 cursor-pointer">
                 <input
                   type="checkbox"
-                  checked={newEvent.esGratuito}
+                  checked={eventForm.esGratuito}
                   onChange={(e) =>
-                    setNewEvent({
-                      ...newEvent,
+                    setEventForm({
+                      ...eventForm,
                       esGratuito: e.target.checked,
                       precioLabel: e.target.checked
                         ? 'Entrada Libre y Gratuita'
-                        : '20% OFF con Membresía I LOVE CARLOS PAZ'
+                        : eventForm.precioLabel === 'Entrada Libre y Gratuita'
+                        ? ''
+                        : eventForm.precioLabel
                     })
                   }
                   className="accent-[#D4AF37] w-3.5 h-3.5"
@@ -462,9 +677,9 @@ export default function AdminEventsView({
               <label className="flex items-center gap-2 p-2.5 rounded-xl bg-[#221D12]/80 border border-[#D4AF37]/40 cursor-pointer">
                 <input
                   type="checkbox"
-                  checked={newEvent.esDestacado}
+                  checked={eventForm.esDestacado}
                   onChange={(e) =>
-                    setNewEvent({ ...newEvent, esDestacado: e.target.checked })
+                    setEventForm({ ...eventForm, esDestacado: e.target.checked })
                   }
                   className="accent-[#D4AF37] w-3.5 h-3.5"
                 />
@@ -473,198 +688,317 @@ export default function AdminEventsView({
                 </span>
               </label>
             </div>
+
+            {/* Campo Precio / Beneficio solo cuando no es gratuito */}
+            {!eventForm.esGratuito && (
+              <div className="col-span-2">
+                <label className="text-[10px] text-gray-400 uppercase font-semibold block mb-1">
+                  Texto de Entrada o Beneficio
+                </label>
+                <input
+                  type="text"
+                  placeholder="Ej: Entradas desde $5.000 • 20% OFF con la app"
+                  value={eventForm.precioLabel}
+                  onChange={(e) =>
+                    setEventForm({ ...eventForm, precioLabel: e.target.value })
+                  }
+                  className="w-full px-3 py-2 rounded-xl bg-[#0B0B0E] border border-[#D4AF37]/40 text-xs text-white focus:outline-none focus:border-[#D4AF37]"
+                />
+              </div>
+            )}
           </div>
 
           <button
             type="submit"
-            className="w-full py-3 rounded-xl bg-gradient-to-r from-[#F5D77F] via-[#D4AF37] to-[#B8860B] text-[#0B0B0E] text-xs font-extrabold uppercase tracking-wider shadow-gold-glow/30 cursor-pointer"
+            disabled={isUploadingImg || isSubmitting}
+            className="w-full py-3 rounded-xl bg-gradient-to-r from-[#F5D77F] via-[#D4AF37] to-[#B8860B] text-[#0B0B0E] text-xs font-extrabold uppercase tracking-wider shadow-gold-glow/30 cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-60"
           >
-            Publicar Evento en Cartelera
+            {editingEventId ? (
+              <>
+                <Save className="w-3.5 h-3.5" />
+                <span>
+                  {isSubmitting ? 'Guardando...' : 'Guardar Cambios del Evento'}
+                </span>
+              </>
+            ) : (
+              <span>
+                {isSubmitting ? 'Publicando...' : 'Publicar Evento en Cartelera'}
+              </span>
+            )}
           </button>
         </form>
       )}
 
-      {/* 4. Píldoras de Filtro por Categoría */}
-      <div className="flex gap-1.5 overflow-x-auto pt-1 pb-1.5 scrollbar-none">
-        <button
-          type="button"
-          onClick={() => setSelectedCategory('all')}
-          className={`shrink-0 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
-            selectedCategory === 'all'
-              ? 'bg-gradient-to-r from-[#F5D77F] via-[#D4AF37] to-[#B8860B] text-[#0B0B0E] font-bold'
-              : 'bg-[#141418] border border-white/10 text-gray-400 hover:text-white'
-          }`}
-        >
-          Todos ({events.length})
-        </button>
-        {EVENT_CATEGORIES.map((cat) => {
-          const isActive = selectedCategory === cat.id;
-          return (
-            <button
-              key={cat.id}
-              type="button"
-              onClick={() => setSelectedCategory(cat.id)}
-              className={`shrink-0 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
-                isActive
-                  ? 'bg-gradient-to-r from-[#F5D77F] via-[#D4AF37] to-[#B8860B] text-[#0B0B0E] font-bold'
-                  : 'bg-[#141418] border border-white/10 text-gray-400 hover:text-white'
-              }`}
+      {/* 4. Filtro por Localidad (si hay más de 1) y Píldoras por Categoría */}
+      <div className="space-y-2">
+        {localities.length > 1 && (
+          <div className="relative">
+            <MapPin className="w-3.5 h-3.5 text-[#E5C07B] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <select
+              value={localityFilter}
+              onChange={(e) => setLocalityFilter(e.target.value)}
+              className="w-full bg-[#141418] border border-white/10 focus:border-[#D4AF37] rounded-2xl pl-8 pr-3 py-2 text-xs text-white font-semibold focus:outline-none cursor-pointer"
             >
-              {cat.shortLabel}
-            </button>
-          );
-        })}
+              <option value="all" className="bg-[#141418]">
+                Todas las localidades ({events.length})
+              </option>
+              {localities.map((loc) => (
+                <option key={loc.id} value={loc.id} className="bg-[#141418]">
+                  {loc.nombre}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        <div className="flex gap-1.5 overflow-x-auto pt-1 pb-1.5 scrollbar-none">
+          <button
+            type="button"
+            onClick={() => setSelectedCategory('all')}
+            className={`shrink-0 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+              selectedCategory === 'all'
+                ? 'bg-gradient-to-r from-[#F5D77F] via-[#D4AF37] to-[#B8860B] text-[#0B0B0E] font-bold'
+                : 'bg-[#141418] border border-white/10 text-gray-400 hover:text-white'
+            }`}
+          >
+            Todos ({events.length})
+          </button>
+          {EVENT_CATEGORIES.map((cat) => {
+            const isActive = selectedCategory === cat.id;
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => setSelectedCategory(cat.id)}
+                className={`shrink-0 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+                  isActive
+                    ? 'bg-gradient-to-r from-[#F5D77F] via-[#D4AF37] to-[#B8860B] text-[#0B0B0E] font-bold'
+                    : 'bg-[#141418] border border-white/10 text-gray-400 hover:text-white'
+                }`}
+              >
+                {cat.shortLabel}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
-      {/* 5. Tarjetas de Eventos con Controles 1-Toque */}
+      {/* 5. Tarjetas de Eventos o Estado Vacío Limpio */}
       <div className="space-y-3.5">
-        {filteredEvents.map((evento) => {
-          const isPublic = evento.activo !== false;
-
-          return (
-            <div
-              key={evento.id}
-              className={`rounded-3xl overflow-hidden transition-all duration-200 border ${
-                !isPublic
-                  ? 'bg-[#101014] border-white/5 opacity-75'
-                  : evento.esDestacado
-                  ? 'bg-gradient-to-b from-[#1E1B14] to-[#141418] border-[#D4AF37]/60 shadow-[0_8px_24px_rgba(0,0,0,0.55)]'
-                  : 'bg-[#141418] border-white/10'
-              }`}
-            >
-              {/* Cabecera con miniatura y calendario */}
-              <div className="p-4 flex gap-3.5">
-                <div className="relative w-20 h-20 rounded-2xl overflow-hidden shrink-0 border border-white/10 bg-[#1A1A22]">
-                  <img
-                    src={evento.imagen}
-                    alt={evento.titulo}
-                    className={`w-full h-full object-cover ${
-                      !isPublic ? 'grayscale' : ''
-                    }`}
-                  />
-                  {/* Bloque Día/Mes superpuesto */}
-                  <div className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded-lg bg-black/85 border border-[#D4AF37]/50 text-center leading-none">
-                    <span className="text-[8px] font-bold text-[#E5C07B] block uppercase">
-                      {evento.fechaCorta?.mes || 'NOV'}
-                    </span>
-                    <span className="text-xs font-black text-white font-serif">
-                      {evento.fechaCorta?.dia || '15'}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-1.5 flex-wrap mb-1">
-                    {evento.esDestacado && (
-                      <span className="px-2 py-0.5 rounded-full bg-gradient-to-r from-[#F5D77F] via-[#D4AF37] to-[#B8860B] text-[#0B0B0E] text-[9px] font-extrabold uppercase tracking-wider">
-                        🌿 DESTACADO MUNICIPAL
-                      </span>
-                    )}
-
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase ${
-                        evento.esGratuito
-                          ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
-                          : 'bg-[#D4AF37]/15 text-[#F5D77F] border border-[#D4AF37]/30'
-                      }`}
-                    >
-                      {evento.esGratuito ? 'GRATUITO' : 'PROMO MIEMBROS'}
-                    </span>
-
-                    {!isPublic && (
-                      <span className="px-2 py-0.5 rounded-full bg-rose-500/20 border border-rose-500/40 text-rose-300 text-[9px] font-bold uppercase">
-                        OCULTO
-                      </span>
-                    )}
-                  </div>
-
-                  <h3 className="font-serif text-sm font-bold text-white leading-snug line-clamp-2">
-                    {evento.titulo}
-                  </h3>
-
-                  <div className="flex items-center gap-2 text-[11px] text-gray-400 mt-1.5 flex-wrap">
-                    <span className="flex items-center gap-1 text-[#E5C07B]">
-                      <Clock className="w-3 h-3" />
-                      {evento.fecha} • {evento.hora}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center gap-1 text-[11px] text-gray-400 mt-0.5 truncate">
-                    <MapPin className="w-3 h-3 text-[#E5C07B] shrink-0" />
-                    <span className="truncate">{evento.lugar}</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Botonera de Control Rápido 1-Toque */}
-              <div className="px-4 py-2.5 bg-[#0E0E12]/90 border-t border-white/5 flex items-center gap-2">
-                {/* 1. Switch Destacado Municipal */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (onToggleEventFeatured) onToggleEventFeatured(evento.id);
-                    showToast(
-                      evento.esDestacado
-                        ? `"${evento.titulo}" pasó a cartelera general`
-                        : `🌿 "${evento.titulo}" fijado como Destacado Municipal`
-                    );
-                  }}
-                  className={`flex-1 py-2 px-2.5 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                    evento.esDestacado
-                      ? 'bg-[#D4AF37]/20 border border-[#D4AF37] text-[#F5D77F]'
-                      : 'bg-[#141418] border border-white/10 text-gray-300 hover:border-gold-border hover:text-white'
-                  }`}
-                >
-                  <Sparkles className="w-3.5 h-3.5" />
-                  <span>{evento.esDestacado ? 'Destacado' : 'Destacar'}</span>
-                </button>
-
-                {/* 2. Switch Ocultar / Publicar */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (onToggleEventActive) onToggleEventActive(evento.id);
-                    showToast(
-                      isPublic
-                        ? `Evento ocultado temporalmente`
-                        : `Evento visible nuevamente en la Agenda`
-                    );
-                  }}
-                  className={`py-2 px-3 rounded-xl text-[11px] font-semibold flex items-center justify-center gap-1 transition-all cursor-pointer ${
-                    isPublic
-                      ? 'bg-[#141418] border border-white/10 text-gray-300 hover:border-rose-500/40 hover:text-rose-300'
-                      : 'bg-emerald-500/15 border border-emerald-500/40 text-emerald-300'
-                  }`}
-                >
-                  {isPublic ? (
-                    <>
-                      <PauseCircle className="w-3.5 h-3.5" />
-                      <span>Ocultar</span>
-                    </>
-                  ) : (
-                    <>
-                      <PlayCircle className="w-3.5 h-3.5" />
-                      <span>Publicar</span>
-                    </>
-                  )}
-                </button>
-
-                {/* 3. Eliminar Evento */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (onDeleteEvent) onDeleteEvent(evento.id);
-                    showToast(`Evento eliminado de la agenda`);
-                  }}
-                  className="p-2 rounded-xl bg-[#141418] border border-white/10 text-gray-400 hover:border-rose-500/40 hover:text-rose-400 transition-all cursor-pointer"
-                  title="Eliminar evento"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
-              </div>
+        {filteredEvents.length === 0 ? (
+          <div className="py-12 px-6 text-center bg-[#141418] border border-white/5 rounded-3xl space-y-3">
+            <div className="w-12 h-12 rounded-full bg-[#D4AF37]/15 border border-[#D4AF37]/30 flex items-center justify-center text-[#E5C07B] mx-auto">
+              <Calendar className="w-6 h-6" />
             </div>
-          );
-        })}
+            <h4 className="font-bold text-sm text-white">
+              No hay eventos publicados en esta vista
+            </h4>
+            <p className="text-xs text-gray-400 max-w-[250px] mx-auto leading-relaxed">
+              Tocá <strong>+ Nuevo Evento</strong> arriba para cargar la agenda cultural o municipal de tu localidad.
+            </p>
+            {(selectedCategory !== 'all' || localityFilter !== 'all') && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedCategory('all');
+                  setLocalityFilter('all');
+                }}
+                className="text-xs text-[#E5C07B] font-semibold hover:underline cursor-pointer"
+              >
+                Ver todos los eventos
+              </button>
+            )}
+          </div>
+        ) : (
+          filteredEvents.map((evento) => {
+            const isPublic = evento.activo !== false;
+            const isConfirmingDelete = confirmDeleteId === evento.id;
+
+            return (
+              <div
+                key={evento.id}
+                className={`rounded-3xl overflow-hidden transition-all duration-200 border ${
+                  !isPublic
+                    ? 'bg-[#101014] border-white/5 opacity-75'
+                    : evento.esDestacado
+                    ? 'bg-gradient-to-b from-[#1E1B14] to-[#141418] border-[#D4AF37]/60 shadow-[0_8px_24px_rgba(0,0,0,0.55)]'
+                    : 'bg-[#141418] border-white/10'
+                }`}
+              >
+                {/* Cabecera con miniatura y calendario */}
+                <div className="p-4 flex gap-3.5">
+                  <div className="relative w-20 h-20 rounded-2xl overflow-hidden shrink-0 border border-white/10 bg-[#1A1A22]">
+                    <img
+                      src={evento.imagen}
+                      alt={evento.titulo}
+                      className={`w-full h-full object-cover ${
+                        !isPublic ? 'grayscale' : ''
+                      }`}
+                    />
+                    {/* Bloque Día/Mes superpuesto */}
+                    <div className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded-lg bg-black/85 border border-[#D4AF37]/50 text-center leading-none">
+                      <span className="text-[8px] font-bold text-[#E5C07B] block uppercase">
+                        {evento.fechaCorta?.mes || 'MES'}
+                      </span>
+                      <span className="text-xs font-black text-white font-serif">
+                        {evento.fechaCorta?.dia || '01'}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-1.5 flex-wrap mb-1">
+                      {evento.esDestacado && (
+                        <span className="px-2 py-0.5 rounded-full bg-gradient-to-r from-[#F5D77F] via-[#D4AF37] to-[#B8860B] text-[#0B0B0E] text-[9px] font-extrabold uppercase tracking-wider">
+                          🌿 DESTACADO
+                        </span>
+                      )}
+
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase ${
+                          evento.esGratuito
+                            ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
+                            : 'bg-[#D4AF37]/15 text-[#F5D77F] border border-[#D4AF37]/30'
+                        }`}
+                      >
+                        {evento.esGratuito ? 'GRATUITO' : 'CON ENTRADA'}
+                      </span>
+
+                      {!isPublic && (
+                        <span className="px-2 py-0.5 rounded-full bg-rose-500/20 border border-rose-500/40 text-rose-300 text-[9px] font-bold uppercase">
+                          OCULTO
+                        </span>
+                      )}
+                    </div>
+
+                    <h3 className="font-serif text-sm font-bold text-white leading-snug line-clamp-2">
+                      {evento.titulo}
+                    </h3>
+
+                    <div className="flex items-center gap-2 text-[11px] text-gray-400 mt-1.5 flex-wrap">
+                      <span className="flex items-center gap-1 text-[#E5C07B]">
+                        <Clock className="w-3 h-3" />
+                        {evento.fecha} • {evento.hora}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-1 text-[11px] text-gray-400 mt-0.5 truncate">
+                      <MapPin className="w-3 h-3 text-[#E5C07B] shrink-0" />
+                      <span className="truncate">
+                        {evento.lugar} • {getLocalityName(evento.localidadId)}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Confirmación Segura de Eliminación */}
+                {isConfirmingDelete && (
+                  <div className="mx-4 mb-3 p-3.5 rounded-2xl bg-red-500/10 border border-red-500/40 space-y-2.5 animate-fadeIn">
+                    <p className="text-xs text-red-200 leading-snug">
+                      ¿Eliminar definitivamente <strong>&quot;{evento.titulo}&quot;</strong>? Desaparecerá de la cartelera del turista.
+                    </p>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(null)}
+                        className="py-2 rounded-xl bg-white/5 text-xs font-semibold text-gray-300 hover:text-white cursor-pointer"
+                      >
+                        Cancelar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleConfirmDeleteEvent(evento)}
+                        className="py-2 rounded-xl bg-red-500 hover:bg-red-400 text-black font-bold text-xs cursor-pointer"
+                      >
+                        Sí, Eliminar
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Botonera de Control Rápido 1-Toque */}
+                <div className="px-4 py-2.5 bg-[#0E0E12]/90 border-t border-white/5 flex items-center gap-1.5">
+                  {/* 1. Switch Destacado Municipal */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (onToggleEventFeatured) onToggleEventFeatured(evento.id);
+                      showToast(
+                        evento.esDestacado
+                          ? `"${evento.titulo}" pasó a cartelera general`
+                          : `🌿 "${evento.titulo}" fijado como Destacado Municipal`
+                      );
+                    }}
+                    className={`flex-1 py-2 px-2 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 transition-all cursor-pointer ${
+                      evento.esDestacado
+                        ? 'bg-[#D4AF37]/20 border border-[#D4AF37] text-[#F5D77F]'
+                        : 'bg-[#141418] border border-white/10 text-gray-300 hover:border-gold-border hover:text-white'
+                    }`}
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>{evento.esDestacado ? 'Destacado' : 'Destacar'}</span>
+                  </button>
+
+                  {/* 2. Switch Ocultar / Publicar */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (onToggleEventActive) onToggleEventActive(evento.id);
+                      showToast(
+                        isPublic
+                          ? 'Evento ocultado temporalmente'
+                          : 'Evento visible nuevamente en la Agenda'
+                      );
+                    }}
+                    className={`py-2 px-2.5 rounded-xl text-[11px] font-semibold flex items-center justify-center gap-1 transition-all cursor-pointer ${
+                      isPublic
+                        ? 'bg-[#141418] border border-white/10 text-gray-300 hover:border-rose-500/40 hover:text-rose-300'
+                        : 'bg-emerald-500/15 border border-emerald-500/40 text-emerald-300'
+                    }`}
+                  >
+                    {isPublic ? (
+                      <>
+                        <PauseCircle className="w-3.5 h-3.5" />
+                        <span>Ocultar</span>
+                      </>
+                    ) : (
+                      <>
+                        <PlayCircle className="w-3.5 h-3.5" />
+                        <span>Publicar</span>
+                      </>
+                    )}
+                  </button>
+
+                  {/* 3. Editar Evento */}
+                  <button
+                    type="button"
+                    onClick={() => handleStartEditEvent(evento)}
+                    className="p-2 rounded-xl bg-[#141418] border border-white/10 text-gray-300 hover:border-gold-border hover:text-[#F5D77F] transition-all cursor-pointer"
+                    title="Editar evento"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                  </button>
+
+                  {/* 4. Eliminar Evento (con confirmación segura) */}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setConfirmDeleteId(isConfirmingDelete ? null : evento.id)
+                    }
+                    className={`p-2 rounded-xl border transition-all cursor-pointer ${
+                      isConfirmingDelete
+                        ? 'bg-red-500 border-red-500 text-black'
+                        : 'bg-[#141418] border-white/10 text-gray-400 hover:border-rose-500/40 hover:text-rose-400'
+                    }`}
+                    title="Eliminar evento"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            );
+          })
+        )}
       </div>
     </div>
   );

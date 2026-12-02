@@ -28,8 +28,8 @@ export default function EventDetailModal({
   const handleShare = () => {
     if (navigator.share) {
       navigator.share({
-        title: evento.titulo,
-        text: `Mirá este evento en Carlos Paz: ${evento.titulo}`,
+        title: `${evento.titulo} | LATITUD`,
+        text: `Mirá este evento en LATITUD: ${evento.titulo}`,
         url: window.location.href,
       }).catch(() => {});
     } else {

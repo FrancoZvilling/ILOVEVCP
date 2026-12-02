@@ -1,5 +1,5 @@
-const CACHE_NAME = 'ilove-pwa-cache-v1';
-const APP_SHELL = ['/', '/index.html', '/manifest.json', '/favicon.svg'];
+const CACHE_NAME = 'latitud-pwa-cache-v2';
+const APP_SHELL = ['/', '/index.html', '/manifest.json', '/logo.webp'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

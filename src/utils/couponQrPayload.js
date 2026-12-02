@@ -1,7 +1,8 @@
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-const QR_PREFIX = 'ILVCP';
+const QR_PREFIX = 'LATITUD';
+const ACCEPTED_PREFIXES = ['LATITUD', 'ILVCP'];
 
 /**
  * Construye el contenido oficial del código QR que muestra el turista en mostrador.
@@ -42,7 +43,7 @@ export function buildTouristCouponQrPayload({
 }
 
 /**
- * Interpreta tanto un QR escaneado (formato ILVCP|CODIGO|UUID|NOMBRE)
+ * Interpreta tanto un QR escaneado (formato LATITUD|CODIGO|UUID|NOMBRE o legacy ILVCP|...)
  * como un código alfanumérico ingresado manualmente en mostrador (ej: #LAGO-20).
  */
 export function parseCouponQrPayload(rawValue = '') {
@@ -56,7 +57,8 @@ export function parseCouponQrPayload(rawValue = '') {
     };
   }
 
-  if (raw.toUpperCase().startsWith(`${QR_PREFIX}|`)) {
+  const upperRaw = raw.toUpperCase();
+  if (ACCEPTED_PREFIXES.some((prefix) => upperRaw.startsWith(`${prefix}|`))) {
     const parts = raw.split('|');
     const code = String(parts[1] || '')
       .trim()

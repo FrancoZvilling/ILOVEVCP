@@ -1,12 +1,9 @@
 import React from 'react';
 import {
   Store,
-  ScanLine,
-  BarChart3,
   ShieldCheck,
   User,
-  Sparkles,
-  Tag
+  PauseCircle
 } from 'lucide-react';
 import MerchantQrScanner from '../../components/merchant/MerchantQrScanner';
 import MerchantMetricsView from '../../components/merchant/MerchantMetricsView';
@@ -14,14 +11,18 @@ import MerchantBusinessManager from '../../components/merchant/MerchantBusinessM
 
 export default function MerchantDashboard({
   merchantBusiness,
+  ownedBusinesses = [],
+  categories = [],
+  onSelectBusiness,
   activeTab = 'scanner',
-  onTabChange,
   onSwitchToTourist,
   onRegisterBusiness,
   coupons = [],
   onValidateCoupon,
   onToggleCouponActive,
   onCreateCoupon,
+  onUpdateCoupon,
+  onDeleteCoupon,
   onUpdateBusiness
 }) {
   if (!merchantBusiness) {
@@ -37,7 +38,7 @@ export default function MerchantDashboard({
                 PANEL COMERCIANTE
               </span>
               <h1 className="font-serif text-base font-bold text-white">
-                Sin comercio activo
+                Sin comercio asignado
               </h1>
             </div>
           </div>
@@ -58,10 +59,10 @@ export default function MerchantDashboard({
           </div>
           <div className="space-y-1.5">
             <h2 className="font-serif text-xl font-bold text-white">
-              Aún no hay ningún comercio activo
+              Todavía no tenés un local activo
             </h2>
             <p className="text-xs text-gray-400 max-w-[260px] mx-auto leading-relaxed">
-              Registrá tu primer local y aprobalo desde el Panel de Administrador para habilitar el escáner QR, las promociones y las métricas.
+              Registrá tu comercio o aguardá la aprobación de nuestro equipo para habilitar el escáner QR, las promociones y las métricas.
             </p>
           </div>
           {onRegisterBusiness && (
@@ -79,6 +80,7 @@ export default function MerchantDashboard({
   }
 
   const business = merchantBusiness;
+  const isPaused = business.estado === 'pausado';
 
   return (
     <div className="w-full min-h-screen bg-[#0B0B0E] text-[#F5F5F7] pb-24 overflow-x-hidden select-none animate-fadeIn">
@@ -97,10 +99,17 @@ export default function MerchantDashboard({
 
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-[9px] font-bold tracking-wider uppercase">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                  LOCAL ACTIVO
-                </span>
+                {isPaused ? (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/35 text-amber-300 text-[9px] font-bold tracking-wider uppercase">
+                    <PauseCircle className="w-2.5 h-2.5" />
+                    LOCAL PAUSADO
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-[9px] font-bold tracking-wider uppercase">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                    LOCAL ACTIVO
+                  </span>
+                )}
                 {business.esPremium && (
                   <span className="px-1.5 py-0.5 rounded-full bg-[#D4AF37]/20 border border-[#D4AF37]/40 text-[#F5D77F] text-[9px] font-bold">
                     ★ DESTACADO
@@ -125,6 +134,26 @@ export default function MerchantDashboard({
             <span>Turista</span>
           </button>
         </div>
+
+        {/* Selector de Sucursal (solo aparece si el comerciante es dueño de más de 1 local) */}
+        {ownedBusinesses.length > 1 && onSelectBusiness && (
+          <div className="flex items-center gap-2">
+            <span className="text-[10px] text-gray-400 font-semibold shrink-0">
+              Sucursal:
+            </span>
+            <select
+              value={business.id}
+              onChange={(e) => onSelectBusiness(e.target.value)}
+              className="flex-1 bg-[#141418] border border-gold-border/50 rounded-xl px-3 py-1.5 text-xs font-bold text-[#F5D77F] focus:outline-none cursor-pointer"
+            >
+              {ownedBusinesses.map((b) => (
+                <option key={b.id} value={b.id} className="bg-[#141418] text-white">
+                  {b.nombre} {b.estado === 'pausado' ? '(Pausado)' : ''}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
 
         {/* Barra de Contexto Operativo (Seguridad para Staff / Mostrador) */}
         <div className="flex items-center justify-between px-3 py-1.5 rounded-xl bg-[#141418] border border-white/5 text-[10px] text-gray-400">
@@ -151,18 +180,18 @@ export default function MerchantDashboard({
         )}
 
         {activeTab === 'metrics' && (
-          <MerchantMetricsView
-            business={business}
-            coupons={coupons}
-          />
+          <MerchantMetricsView business={business} coupons={coupons} />
         )}
 
         {activeTab === 'business' && (
           <MerchantBusinessManager
             business={business}
+            categories={categories}
             coupons={coupons}
             onToggleCouponActive={onToggleCouponActive}
             onCreateCoupon={onCreateCoupon}
+            onUpdateCoupon={onUpdateCoupon}
+            onDeleteCoupon={onDeleteCoupon}
             onUpdateBusiness={onUpdateBusiness}
           />
         )}

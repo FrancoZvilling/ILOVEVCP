@@ -105,8 +105,8 @@ export default function BusinessDetail({
     if (!comercio) return;
     const shareUrl = `${window.location.origin}/?comercio=${comercio.id}`;
     const shareData = {
-      title: `${comercio.nombre} | I LOVE CARLOS PAZ`,
-      text: `Mirá los beneficios de ${comercio.nombre} en I LOVE CARLOS PAZ`,
+      title: `${comercio.nombre} | LATITUD`,
+      text: `Mirá los beneficios de ${comercio.nombre} en LATITUD`,
       url: shareUrl
     };
 
@@ -608,8 +608,7 @@ export default function BusinessDetail({
 
         {/* Footer de Marca */}
         <div className="text-center text-[10px] text-gray-400 pt-4 pb-2 tracking-wide">
-          {comercio.nombre} • I LOVE{' '}
-          {comercio.localidadId === 'carlos-paz' ? 'CARLOS PAZ' : 'ZONA'} •{' '}
+          {comercio.nombre} • LATITUD •{' '}
           {comercio.esPremium ? 'Comercio Destacado' : 'Comercio Adherido'}
         </div>
       </div>
@@ -711,7 +710,7 @@ export default function BusinessDetail({
 
             <div>
               <span className="text-[10px] font-bold uppercase tracking-widest text-[#E5C07B]">
-                COMUNIDAD I LOVE
+                COMUNIDAD LATITUD
               </span>
               <h3 className="font-serif text-lg font-bold text-white mt-0.5">
                 Calificar a {comercio.nombre}

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import {
   MapPin,
   Plus,
@@ -15,9 +15,14 @@ import {
   Sparkles,
   QrCode,
   Copy,
-  ExternalLink
+  Download,
+  Search,
+  Trash2,
+  AlertCircle,
+  Loader2
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
+import { calculateDistanceKm } from '../../utils/geoLocation';
 
 const PRESET_ARG_CITIES = [
   {
@@ -63,13 +68,22 @@ export default function AdminLocalitiesView({
   businesses = [],
   onToggleLocalityActive,
   onCreateLocality,
-  onUpdateLocality
+  onUpdateLocality,
+  onDeleteLocality
 }) {
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [editingId, setEditingId] = useState(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const [editDraft, setEditDraft] = useState({});
-  const [toastMessage, setToastMessage] = useState(null);
+  const [toast, setToast] = useState(null);
   const [qrModalLocality, setQrModalLocality] = useState(null);
+
+  // Buscador gratuito de ciudades con OpenStreetMap Nominatim
+  const [citySearchQuery, setCitySearchQuery] = useState('');
+  const [citySearchResults, setCitySearchResults] = useState([]);
+  const [isSearchingCity, setIsSearchingCity] = useState(false);
+
+  const qrSvgWrapperRef = useRef(null);
 
   // Estado formulario nueva localidad
   const [newCity, setNewCity] = useState({
@@ -83,23 +97,89 @@ export default function AdminLocalitiesView({
     activa: true
   });
 
-  const showToast = (msg) => {
-    setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 2600);
+  const showToast = (msg, type = 'success') => {
+    setToast({ msg, type });
+    setTimeout(() => setToast(null), 3000);
   };
 
   const activeCount = localities.filter((l) => l.activa !== false).length;
   const pausedCount = localities.filter((l) => l.activa === false).length;
+
+  const baseRefZone = localities[0] || {
+    latCentro: -31.4241,
+    lngCentro: -64.4978
+  };
+
+  const handleSearchCityOsm = async () => {
+    const q = citySearchQuery.trim();
+    if (!q) return;
+
+    setIsSearchingCity(true);
+    setCitySearchResults([]);
+    try {
+      const url = `https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&countrycodes=ar&limit=5&q=${encodeURIComponent(
+        q
+      )}`;
+      const res = await fetch(url, {
+        headers: {
+          Accept: 'application/json'
+        }
+      });
+      if (!res.ok) throw new Error('Error consultando OpenStreetMap');
+      const data = await res.json();
+      if (!Array.isArray(data) || data.length === 0) {
+        showToast('No se encontraron localidades en Argentina con ese nombre', 'error');
+      } else {
+        setCitySearchResults(data);
+      }
+    } catch {
+      showToast('No se pudo conectar con el buscador de coordenadas', 'error');
+    } finally {
+      setIsSearchingCity(false);
+    }
+  };
+
+  const handleSelectOsmResult = (place) => {
+    const addr = place.address || {};
+    const cityName =
+      addr.city ||
+      addr.town ||
+      addr.village ||
+      addr.municipality ||
+      place.display_name?.split(',')[0] ||
+      citySearchQuery.trim();
+    const provincia = addr.state || 'Argentina';
+    const region = addr.county || addr.state_district || provincia;
+    const lat = Number(Number(place.lat).toFixed(5));
+    const lng = Number(Number(place.lon).toFixed(5));
+    const distFromBase = Math.round(
+      calculateDistanceKm(baseRefZone.latCentro, baseRefZone.lngCentro, lat, lng)
+    );
+
+    setNewCity((prev) => ({
+      ...prev,
+      nombre: cityName,
+      subtitulo: region,
+      provincia,
+      latCentro: lat,
+      lngCentro: lng,
+      distanciaKm: Number.isNaN(distFromBase) ? 50 : distFromBase
+    }));
+    setCitySearchResults([]);
+    setCitySearchQuery('');
+    showToast(`Coordenadas GPS de "${cityName}" cargadas`);
+  };
 
   const handleApplyPreset = (preset) => {
     setNewCity({
       ...preset,
       activa: true
     });
+    setCitySearchResults([]);
     showToast(`Coordenadas GPS de ${preset.nombre} sincronizadas`);
   };
 
-  const handleCreateSubmit = (e) => {
+  const handleCreateSubmit = async (e) => {
     e.preventDefault();
     if (!newCity.nombre.trim()) return;
 
@@ -110,21 +190,26 @@ export default function AdminLocalitiesView({
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/(^-|-$)/g, '');
 
-    if (onCreateLocality) {
-      onCreateLocality({
-        id: slugId || `zona-${Date.now()}`,
-        nombre: newCity.nombre.trim(),
-        subtitulo: newCity.subtitulo.trim() || newCity.provincia.trim() || 'Zona Turística',
-        provincia: newCity.provincia.trim() || 'Argentina',
-        distanciaKm: Number(newCity.distanciaKm) || 50,
-        latCentro: Number(newCity.latCentro) || -31.4241,
-        lngCentro: Number(newCity.lngCentro) || -64.4978,
-        radioKm: Number(newCity.radioKm) || 15,
-        activa: Boolean(newCity.activa)
-      });
+    const payload = {
+      id: slugId || `zona-${Date.now()}`,
+      nombre: newCity.nombre.trim(),
+      subtitulo:
+        newCity.subtitulo.trim() || newCity.provincia.trim() || 'Zona Turística',
+      provincia: newCity.provincia.trim() || 'Argentina',
+      distanciaKm: Number(newCity.distanciaKm) || 50,
+      latCentro: Number(newCity.latCentro) || -31.4241,
+      lngCentro: Number(newCity.lngCentro) || -64.4978,
+      radioKm: Number(newCity.radioKm) || 15,
+      activa: Boolean(newCity.activa)
+    };
+
+    const res = onCreateLocality ? await onCreateLocality(payload) : { ok: true };
+    if (res && res.ok === false) {
+      showToast(`No se pudo crear la localidad: ${res.error || 'Error de servidor'}`, 'error');
+      return;
     }
 
-    showToast(`Localidad "${newCity.nombre}" habilitada en la plataforma`);
+    showToast(`Localidad "${payload.nombre}" habilitada en la plataforma`);
     setNewCity({
       nombre: '',
       subtitulo: '',
@@ -139,37 +224,149 @@ export default function AdminLocalitiesView({
   };
 
   const startEditing = (loc) => {
+    setConfirmDeleteId(null);
     setEditingId(loc.id);
     setEditDraft({
       nombre: loc.nombre || '',
       subtitulo: loc.subtitulo || '',
       provincia: loc.provincia || '',
       radioKm: loc.radioKm || 15,
-      latCentro: loc.latCentro || -31.4241,
-      lngCentro: loc.lngCentro || -64.4978
+      latCentro: loc.latCentro ?? -31.4241,
+      lngCentro: loc.lngCentro ?? -64.4978
     });
   };
 
-  const saveEdit = (locId) => {
-    if (onUpdateLocality) {
-      onUpdateLocality(locId, {
-        ...editDraft,
-        radioKm: Number(editDraft.radioKm) || 15,
-        latCentro: Number(editDraft.latCentro),
-        lngCentro: Number(editDraft.lngCentro)
-      });
+  const saveEdit = async (locId) => {
+    const latNum = Number(editDraft.latCentro);
+    const lngNum = Number(editDraft.lngCentro);
+    if (Number.isNaN(latNum) || Number.isNaN(lngNum)) {
+      showToast('Ingresá coordenadas de Latitud y Longitud válidas', 'error');
+      return;
     }
+
+    const res = onUpdateLocality
+      ? await onUpdateLocality(locId, {
+          ...editDraft,
+          radioKm: Number(editDraft.radioKm) || 15,
+          latCentro: latNum,
+          lngCentro: lngNum
+        })
+      : { ok: true };
+
+    if (res && res.ok === false) {
+      showToast(`Error al actualizar: ${res.error || 'Revisá tu conexión'}`, 'error');
+      return;
+    }
+
     setEditingId(null);
-    showToast('Parámetros de cobertura actualizados');
+    showToast('Parámetros de cobertura y GPS actualizados');
+  };
+
+  const handleConfirmDeleteLocality = async (loc) => {
+    const res = onDeleteLocality ? await onDeleteLocality(loc.id) : { ok: true };
+    setConfirmDeleteId(null);
+    if (res && res.ok === false) {
+      showToast(`No se pudo eliminar "${loc.nombre}": ${res.error || 'Error de servidor'}`, 'error');
+      return;
+    }
+    showToast(`Localidad "${loc.nombre}" eliminada`);
+  };
+
+  // Descarga real del QR Maestro en formato PNG HD (1024x1200) listo para imprenta / cartelería
+  const handleDownloadQrPng = (loc) => {
+    const svgEl = qrSvgWrapperRef.current?.querySelector('svg');
+    if (!svgEl) {
+      showToast('No se pudo generar el archivo PNG del QR', 'error');
+      return;
+    }
+
+    const serializer = new XMLSerializer();
+    const svgString = serializer.serializeToString(svgEl);
+    const svgBlob = new Blob([svgString], { type: 'image/svg+xml;charset=utf-8' });
+    const url = URL.createObjectURL(svgBlob);
+
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const canvas = document.createElement('canvas');
+        const width = 1024;
+        const height = 1220;
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+
+        // Fondo blanco limpio de alta legibilidad para impresión
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, width, height);
+
+        // Marco dorado elegante
+        ctx.strokeStyle = '#D4AF37';
+        ctx.lineWidth = 14;
+        ctx.strokeRect(28, 28, width - 56, height - 56);
+
+        // Encabezado
+        ctx.fillStyle = '#0B0B0E';
+        ctx.font = 'bold 48px Georgia, serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(`LATITUD • ${loc.nombre.toUpperCase()}`, width / 2, 125);
+
+        ctx.fillStyle = '#8A6A1C';
+        ctx.font = 'bold 24px sans-serif';
+        ctx.fillText('GUÍA TURÍSTICA OFICIAL & BENEFICIOS QR', width / 2, 172);
+
+        // QR centrado en alta resolución (740x740)
+        const qrSize = 740;
+        const qrX = (width - qrSize) / 2;
+        const qrY = 225;
+        ctx.drawImage(img, qrX, qrY, qrSize, qrSize);
+
+        // Pie de instrucciones
+        ctx.fillStyle = '#0B0B0E';
+        ctx.font = 'bold 30px sans-serif';
+        ctx.fillText('Escaneá con tu cámara para ver descuentos y mapa', width / 2, 1055);
+
+        ctx.fillStyle = '#6B7280';
+        ctx.font = '22px monospace';
+        ctx.fillText(`${window.location.host}/?qr=maestro&zona=${loc.id}`, width / 2, 1110);
+
+        const pngDataUrl = canvas.toDataURL('image/png');
+        const link = document.createElement('a');
+        link.href = pngDataUrl;
+        link.download = `qr-cartel-${loc.id}.png`;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        showToast(`QR HD descargado (qr-cartel-${loc.id}.png)`);
+      } catch {
+        showToast('No se pudo exportar el PNG del QR', 'error');
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      showToast('No se pudo renderizar el QR para descarga', 'error');
+    };
+    img.src = url;
   };
 
   return (
     <div className="space-y-5 pb-8 animate-fadeIn">
       {/* Notificación flotante */}
-      {toastMessage && (
-        <div className="fixed bottom-24 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-2xl bg-[#1A1A22] border border-[#D4AF37] text-[#F5D77F] text-xs font-bold shadow-[0_10px_30px_rgba(0,0,0,0.85)] flex items-center gap-2 animate-fadeIn">
-          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-          <span>{toastMessage}</span>
+      {toast && (
+        <div
+          className={`fixed bottom-24 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-2xl border text-xs font-bold shadow-[0_10px_30px_rgba(0,0,0,0.85)] flex items-center gap-2 animate-fadeIn max-w-[340px] ${
+            toast.type === 'error'
+              ? 'bg-[#1F1215] border-red-500/50 text-red-200'
+              : 'bg-[#1A1A22] border-[#D4AF37] text-[#F5D77F]'
+          }`}
+        >
+          {toast.type === 'error' ? (
+            <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />
+          ) : (
+            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+          )}
+          <span>{toast.msg}</span>
         </div>
       )}
 
@@ -251,13 +448,77 @@ export default function AdminLocalitiesView({
                 Habilitar Nueva Ciudad / Destino
               </span>
             </div>
-            <span className="text-[10px] text-gray-400">Google Maps Sync</span>
+            <span className="text-[10px] text-emerald-400 font-semibold">
+              OpenStreetMap GPS
+            </span>
+          </div>
+
+          {/* Buscador Real Gratuito de Localidades Argentinas (OpenStreetMap Nominatim) */}
+          <div className="space-y-2">
+            <span className="text-[10px] text-gray-300 uppercase tracking-wider font-semibold block">
+              Buscar cualquier ciudad de Argentina (autocompleta GPS):
+            </span>
+            <div className="flex gap-2">
+              <div className="relative flex-1">
+                <Search className="w-3.5 h-3.5 text-[#E5C07B] absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={citySearchQuery}
+                  onChange={(e) => setCitySearchQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleSearchCityOsm();
+                    }
+                  }}
+                  placeholder="Ej: Villa General Belgrano, Tandil, Salta..."
+                  className="w-full pl-8 pr-3 py-2 rounded-xl bg-[#0B0B0E] border border-white/15 focus:border-[#D4AF37] text-xs text-white focus:outline-none"
+                />
+              </div>
+              <button
+                type="button"
+                disabled={isSearchingCity}
+                onClick={handleSearchCityOsm}
+                className="px-3.5 py-2 rounded-xl bg-[#221D12] border border-[#D4AF37]/50 hover:border-[#D4AF37] text-[#F5D77F] text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0 disabled:opacity-60"
+              >
+                {isSearchingCity ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Search className="w-3.5 h-3.5" />
+                )}
+                <span>Buscar</span>
+              </button>
+            </div>
+
+            {/* Resultados del Buscador OSM */}
+            {citySearchResults.length > 0 && (
+              <div className="rounded-2xl bg-[#0B0B0E] border border-[#D4AF37]/40 divide-y divide-white/5 overflow-hidden">
+                {citySearchResults.map((place) => (
+                  <button
+                    key={place.place_id}
+                    type="button"
+                    onClick={() => handleSelectOsmResult(place)}
+                    className="w-full px-3 py-2.5 text-left hover:bg-[#D4AF37]/15 transition-colors flex items-start gap-2 cursor-pointer"
+                  >
+                    <MapPin className="w-3.5 h-3.5 text-[#F5D77F] shrink-0 mt-0.5" />
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-white truncate">
+                        {place.display_name}
+                      </p>
+                      <span className="text-[10px] font-mono text-gray-400">
+                        {Number(place.lat).toFixed(4)}, {Number(place.lon).toFixed(4)}
+                      </span>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Presets Rápidos de Ciudades Turísticas */}
           <div className="space-y-1.5">
             <span className="text-[10px] text-gray-400 uppercase tracking-wider font-semibold block">
-              Autocompletado rápido con coordenadas reales:
+              O elegí un destino popular rápido:
             </span>
             <div className="flex gap-1.5 overflow-x-auto pt-1 pb-1.5 scrollbar-none">
               {PRESET_ARG_CITIES.map((preset) => (
@@ -297,7 +558,9 @@ export default function AdminLocalitiesView({
                 type="text"
                 placeholder="Ej: Costa Atlántica"
                 value={newCity.subtitulo}
-                onChange={(e) => setNewCity({ ...newCity, subtitulo: e.target.value })}
+                onChange={(e) =>
+                  setNewCity({ ...newCity, subtitulo: e.target.value })
+                }
                 className="w-full px-3 py-2 rounded-xl bg-[#0B0B0E] border border-white/10 text-xs text-white focus:outline-none focus:border-[#D4AF37]"
               />
             </div>
@@ -310,7 +573,9 @@ export default function AdminLocalitiesView({
                 type="text"
                 placeholder="Ej: Buenos Aires"
                 value={newCity.provincia}
-                onChange={(e) => setNewCity({ ...newCity, provincia: e.target.value })}
+                onChange={(e) =>
+                  setNewCity({ ...newCity, provincia: e.target.value })
+                }
                 className="w-full px-3 py-2 rounded-xl bg-[#0B0B0E] border border-white/10 text-xs text-white focus:outline-none focus:border-[#D4AF37]"
               />
             </div>
@@ -337,7 +602,9 @@ export default function AdminLocalitiesView({
                 type="number"
                 min="0"
                 value={newCity.distanciaKm}
-                onChange={(e) => setNewCity({ ...newCity, distanciaKm: e.target.value })}
+                onChange={(e) =>
+                  setNewCity({ ...newCity, distanciaKm: e.target.value })
+                }
                 className="w-full px-3 py-2 rounded-xl bg-[#0B0B0E] border border-white/10 text-xs text-white focus:outline-none focus:border-[#D4AF37]"
               />
             </div>
@@ -350,7 +617,9 @@ export default function AdminLocalitiesView({
                 type="number"
                 step="any"
                 value={newCity.latCentro}
-                onChange={(e) => setNewCity({ ...newCity, latCentro: e.target.value })}
+                onChange={(e) =>
+                  setNewCity({ ...newCity, latCentro: e.target.value })
+                }
                 className="w-full px-3 py-2 rounded-xl bg-[#0B0B0E] border border-white/10 text-xs text-white focus:outline-none focus:border-[#D4AF37]"
               />
             </div>
@@ -363,7 +632,9 @@ export default function AdminLocalitiesView({
                 type="number"
                 step="any"
                 value={newCity.lngCentro}
-                onChange={(e) => setNewCity({ ...newCity, lngCentro: e.target.value })}
+                onChange={(e) =>
+                  setNewCity({ ...newCity, lngCentro: e.target.value })
+                }
                 className="w-full px-3 py-2 rounded-xl bg-[#0B0B0E] border border-white/10 text-xs text-white focus:outline-none focus:border-[#D4AF37]"
               />
             </div>
@@ -383,6 +654,7 @@ export default function AdminLocalitiesView({
         {localities.map((loc) => {
           const isActive = loc.activa !== false;
           const isEditing = editingId === loc.id;
+          const isConfirmingDelete = confirmDeleteId === loc.id;
           const localBusinessesCount = businesses.filter(
             (b) => b.localidadId === loc.id
           ).length;
@@ -450,7 +722,32 @@ export default function AdminLocalitiesView({
                 </span>
               </div>
 
-              {/* Editor Inline de Localidad */}
+              {/* Confirmación Segura de Eliminación de Zona Vacía */}
+              {isConfirmingDelete && (
+                <div className="mt-3 p-3.5 rounded-2xl bg-red-500/10 border border-red-500/40 space-y-2.5 animate-fadeIn">
+                  <p className="text-xs text-red-200 leading-snug">
+                    ¿Eliminar la localidad <strong>&quot;{loc.nombre}&quot;</strong> de la base de datos?
+                  </p>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteId(null)}
+                      className="py-2 rounded-xl bg-white/5 text-xs font-semibold text-gray-300 hover:text-white cursor-pointer"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleConfirmDeleteLocality(loc)}
+                      className="py-2 rounded-xl bg-red-500 hover:bg-red-400 text-black font-bold text-xs cursor-pointer"
+                    >
+                      Sí, Eliminar
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Editor Inline Completo de Localidad (incluye Latitud y Longitud) */}
               {isEditing && (
                 <div className="mt-3.5 pt-3.5 border-t border-white/10 space-y-3 animate-fadeIn">
                   <div className="grid grid-cols-2 gap-2.5">
@@ -508,6 +805,34 @@ export default function AdminLocalitiesView({
                         className="w-full px-3 py-2 rounded-xl bg-[#0B0B0E] border border-white/10 text-xs text-white focus:outline-none focus:border-[#D4AF37]"
                       />
                     </div>
+                    <div>
+                      <label className="text-[10px] text-gray-400 uppercase font-semibold block mb-1">
+                        Latitud Centro
+                      </label>
+                      <input
+                        type="number"
+                        step="any"
+                        value={editDraft.latCentro}
+                        onChange={(e) =>
+                          setEditDraft({ ...editDraft, latCentro: e.target.value })
+                        }
+                        className="w-full px-3 py-2 rounded-xl bg-[#0B0B0E] border border-white/10 text-xs text-white focus:outline-none focus:border-[#D4AF37]"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] text-gray-400 uppercase font-semibold block mb-1">
+                        Longitud Centro
+                      </label>
+                      <input
+                        type="number"
+                        step="any"
+                        value={editDraft.lngCentro}
+                        onChange={(e) =>
+                          setEditDraft({ ...editDraft, lngCentro: e.target.value })
+                        }
+                        className="w-full px-3 py-2 rounded-xl bg-[#0B0B0E] border border-white/10 text-xs text-white focus:outline-none focus:border-[#D4AF37]"
+                      />
+                    </div>
                   </div>
 
                   <div className="flex items-center gap-2">
@@ -531,12 +856,12 @@ export default function AdminLocalitiesView({
               )}
 
               {/* Barra de Acciones 1-Toque */}
-              <div className="mt-3 pt-2.5 border-t border-white/5 flex items-center gap-2">
+              <div className="mt-3 pt-2.5 border-t border-white/5 flex items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => {
                     if (isActive && activeCount <= 1) {
-                      showToast('Debe quedar al menos 1 localidad activa en la app');
+                      showToast('Debe quedar al menos 1 localidad activa en la app', 'error');
                       return;
                     }
                     if (onToggleLocalityActive) onToggleLocalityActive(loc.id);
@@ -546,7 +871,7 @@ export default function AdminLocalitiesView({
                         : `${loc.nombre} activada en el selector de zonas`
                     );
                   }}
-                  className={`flex-1 py-2 px-3 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                  className={`flex-1 py-2 px-2.5 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                     isActive
                       ? 'bg-[#1D1D24] border border-white/10 text-gray-300 hover:border-rose-500/40 hover:text-rose-300'
                       : 'bg-emerald-500/15 border border-emerald-500/40 text-emerald-300'
@@ -555,12 +880,12 @@ export default function AdminLocalitiesView({
                   {isActive ? (
                     <>
                       <PauseCircle className="w-3.5 h-3.5" />
-                      <span>Pausar Zona</span>
+                      <span>Pausar</span>
                     </>
                   ) : (
                     <>
                       <PlayCircle className="w-3.5 h-3.5" />
-                      <span>Activar Zona</span>
+                      <span>Activar</span>
                     </>
                   )}
                 </button>
@@ -568,28 +893,53 @@ export default function AdminLocalitiesView({
                 <button
                   type="button"
                   onClick={() => (isEditing ? setEditingId(null) : startEditing(loc))}
-                  className="py-2 px-3 rounded-xl bg-[#1D1D24] border border-white/10 hover:border-gold-border text-[11px] font-semibold text-gray-200 flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                  className="py-2 px-2.5 rounded-xl bg-[#1D1D24] border border-white/10 hover:border-gold-border text-[11px] font-semibold text-gray-200 flex items-center justify-center gap-1 transition-all cursor-pointer"
                 >
                   <Edit3 className="w-3.5 h-3.5 text-[#E5C07B]" />
-                  <span>{isEditing ? 'Cerrar' : 'Radio'}</span>
+                  <span>{isEditing ? 'Cerrar' : 'Editar'}</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => setQrModalLocality(loc)}
-                  className="py-2 px-3 rounded-xl bg-[#221D12] border border-[#D4AF37]/40 hover:border-[#D4AF37] text-[11px] font-bold text-[#F5D77F] flex items-center justify-center gap-1.5 transition-all cursor-pointer"
-                  title="Ver QR Maestro de Cartelería Física"
+                  className="py-2 px-2.5 rounded-xl bg-[#221D12] border border-[#D4AF37]/40 hover:border-[#D4AF37] text-[11px] font-bold text-[#F5D77F] flex items-center justify-center gap-1 transition-all cursor-pointer"
+                  title="Ver y descargar QR Maestro de Cartelería Física"
                 >
                   <QrCode className="w-3.5 h-3.5 text-[#F5D77F]" />
-                  <span>QR Cartel</span>
+                  <span>QR</span>
                 </button>
+
+                {onDeleteLocality && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (localities.length <= 1 || (isActive && activeCount <= 1)) {
+                        showToast('Debe quedar al menos 1 localidad activa en la app', 'error');
+                        return;
+                      }
+                      if (localBusinessesCount > 0) {
+                        showToast(
+                          'No se puede eliminar una zona con locales asociados. Pausala o reubicá los comercios primero.',
+                          'error'
+                        );
+                        return;
+                      }
+                      setEditingId(null);
+                      setConfirmDeleteId(isConfirmingDelete ? null : loc.id);
+                    }}
+                    className="p-2 rounded-xl bg-[#1D1D24] border border-white/10 text-gray-400 hover:border-red-500/40 hover:text-red-400 transition-all cursor-pointer"
+                    title="Eliminar zona vacía"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                )}
               </div>
             </div>
           );
         })}
       </div>
 
-      {/* Modal: QR Maestro de Cartelería Física con Deep Link (Sección 3 del Plan) */}
+      {/* Modal: QR Maestro de Cartelería Física con Descarga PNG HD */}
       {qrModalLocality && (
         <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-5 animate-fadeIn">
           <div className="relative w-full max-w-sm rounded-3xl bg-gradient-to-b from-[#1A1812] via-[#141418] to-[#0E0E12] border border-[#D4AF37]/60 p-5 shadow-[0_20px_50px_rgba(0,0,0,0.9)] space-y-4 text-center">
@@ -606,17 +956,20 @@ export default function AdminLocalitiesView({
                 <QrCode className="w-3 h-3" />
                 CARTELERÍA FÍSICA • DEEP LINK
               </span>
-              <h3 className="font-serif text-xl font-bold text-white">
-                I LOVE {qrModalLocality.nombre.toUpperCase()}
+              <h3 className="font-serif text-xl font-bold text-white tracking-wider">
+                LATITUD • {qrModalLocality.nombre.toUpperCase()}
               </h3>
               <p className="text-[11px] text-gray-300 leading-relaxed">
-                Si el turista ya instaló la PWA, abre directamente la guía en{' '}
-                <strong className="text-[#F5D77F]">{qrModalLocality.nombre}</strong>. Si es nuevo, lo lleva al Onboarding inicial.
+                Imprimí este QR en acrílicos, mesas o carteles. Abre directamente la guía en{' '}
+                <strong className="text-[#F5D77F]">{qrModalLocality.nombre}</strong>.
               </p>
             </div>
 
             {/* Código QR Oficial para Imprimir en Cartelería / Acrílicos de Mostrador */}
-            <div className="mx-auto w-48 h-48 rounded-3xl bg-white p-3.5 shadow-[0_0_30px_rgba(212,175,55,0.35)] flex items-center justify-center">
+            <div
+              ref={qrSvgWrapperRef}
+              className="mx-auto w-48 h-48 rounded-3xl bg-white p-3.5 shadow-[0_0_30px_rgba(212,175,55,0.35)] flex items-center justify-center"
+            >
               <QRCodeSVG
                 value={`${window.location.origin}/?qr=maestro&zona=${qrModalLocality.id}`}
                 size={164}
@@ -631,8 +984,17 @@ export default function AdminLocalitiesView({
               {`${window.location.origin}/?qr=maestro&zona=${qrModalLocality.id}`}
             </div>
 
-            {/* Botones de Acción y Simulación de Deep Link */}
+            {/* Botones de Producción: Descargar PNG HD + Copiar Link */}
             <div className="space-y-2 pt-1">
+              <button
+                type="button"
+                onClick={() => handleDownloadQrPng(qrModalLocality)}
+                className="w-full py-3 rounded-xl bg-gold-gradient text-[#0B0B0E] text-xs font-extrabold uppercase tracking-wider flex items-center justify-center gap-1.5 shadow-gold-glow/30 cursor-pointer hover:brightness-105"
+              >
+                <Download className="w-4 h-4 stroke-[2.5]" />
+                <span>Descargar QR en PNG HD (Imprenta)</span>
+              </button>
+
               <button
                 type="button"
                 onClick={() => {
@@ -640,35 +1002,11 @@ export default function AdminLocalitiesView({
                   navigator.clipboard?.writeText(url);
                   showToast('Deep Link de cartelería copiado al portapapeles');
                 }}
-                className="w-full py-3 rounded-xl bg-gold-gradient text-[#0B0B0E] text-xs font-extrabold uppercase tracking-wider flex items-center justify-center gap-1.5 shadow-gold-glow/30 cursor-pointer"
+                className="w-full py-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-semibold text-gray-200 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
               >
-                <Copy className="w-3.5 h-3.5" />
+                <Copy className="w-3.5 h-3.5 text-[#E5C07B]" />
                 <span>Copiar Deep Link Oficial</span>
               </button>
-
-              <div className="grid grid-cols-2 gap-2">
-                <a
-                  href={`/?qr=maestro&zona=${qrModalLocality.id}&nuevo=1`}
-                  className="py-2.5 px-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-[10px] font-semibold text-gray-200 flex items-center justify-center gap-1 transition-colors"
-                >
-                  <ExternalLink className="w-3 h-3 text-[#E5C07B]" />
-                  <span>Probar Turista Nuevo</span>
-                </a>
-                <a
-                  href={`/?qr=maestro&zona=${qrModalLocality.id}`}
-                  onClick={() => {
-                    try {
-                      localStorage.setItem('ilove_pwa_installed', 'true');
-                    } catch {
-                      // ignore
-                    }
-                  }}
-                  className="py-2.5 px-2 rounded-xl bg-[#221D12] hover:bg-[#2C2517] border border-[#D4AF37]/40 text-[10px] font-bold text-[#F5D77F] flex items-center justify-center gap-1 transition-colors"
-                >
-                  <ExternalLink className="w-3 h-3 text-[#F5D77F]" />
-                  <span>Probar Usuario PWA</span>
-                </a>
-              </div>
             </div>
           </div>
         </div>

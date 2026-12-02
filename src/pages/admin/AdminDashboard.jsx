@@ -1,12 +1,6 @@
 import React from 'react';
 import {
-  Shield,
-  BarChart3,
-  Inbox,
-  Store,
-  MapPin,
-  Calendar,
-  User,
+  LogOut,
   ShieldCheck
 } from 'lucide-react';
 import AdminMetricsView from '../../components/admin/AdminMetricsView';
@@ -18,27 +12,29 @@ import AdminEventsView from '../../components/admin/AdminEventsView';
 export default function AdminDashboard({
   activeTab = 'metrics',
   onTabChange,
-  onSwitchRole,
+  onLogout,
   businesses = [],
   pendingBusinesses = [],
   coupons = [],
   localities = [],
+  categories = [],
   events = [],
   onApproveBusiness,
   onRejectBusiness,
   onToggleFeaturedBusiness,
   onTogglePauseBusiness,
   onUpdateBusiness,
+  onDeleteBusiness,
   onToggleLocalityActive,
   onCreateLocality,
   onUpdateLocality,
+  onDeleteLocality,
   onCreateEvent,
+  onUpdateEvent,
   onToggleEventFeatured,
   onToggleEventActive,
   onDeleteEvent
 }) {
-  const totalCanjes = coupons.reduce((acc, c) => acc + (c.vecesUsado || 0), 0);
-
   const tabLabels = {
     metrics: 'Auditoría y Métricas',
     moderation: 'Bandeja de Moderación',
@@ -53,8 +49,12 @@ export default function AdminDashboard({
       <header className="sticky top-0 z-30 bg-[#0B0B0E]/95 backdrop-blur-md px-5 pt-4 pb-3.5 border-b border-white/5 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-[#F5D77F] via-[#D4AF37] to-[#AA7C26] flex items-center justify-center text-[#0B0B0E] shrink-0 shadow-gold-glow/30">
-              <Shield className="w-5 h-5 stroke-[2.3]" />
+            <div className="w-10 h-10 rounded-2xl bg-black border border-[#D4AF37]/50 overflow-hidden flex items-center justify-center shrink-0 shadow-gold-glow/30">
+              <img
+                src="/logo.webp"
+                alt="LATITUD"
+                className="w-full h-full object-contain p-0.5"
+              />
             </div>
 
             <div className="min-w-0">
@@ -64,31 +64,22 @@ export default function AdminDashboard({
                   ADMIN GENERAL
                 </span>
               </div>
-              <h1 className="font-serif text-base font-bold text-white truncate mt-0.5">
-                Backoffice I LOVE
+              <h1 className="font-serif text-base font-bold tracking-[0.14em] text-transparent bg-clip-text bg-gradient-to-r from-[#FAF6EE] via-[#E5C07B] to-[#D4AF37] truncate mt-0.5">
+                LATITUD
               </h1>
             </div>
           </div>
 
-          {/* Botones Rápidos para Alternar de Rol */}
-          <div className="flex items-center gap-1.5 shrink-0">
+          {/* Botón Cerrar Sesión del Administrador */}
+          <div className="flex items-center shrink-0">
             <button
               type="button"
-              onClick={() => onSwitchRole && onSwitchRole('tourist')}
-              className="flex items-center gap-1 px-2 py-1.5 rounded-full bg-[#141418] border border-white/10 hover:border-gold-border text-[10px] font-semibold text-gray-300 hover:text-[#F5D77F] transition-all cursor-pointer"
-              title="Ir a vista Turista"
+              onClick={() => onLogout && onLogout()}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#141418] border border-white/10 hover:border-rose-500/50 hover:bg-rose-500/10 text-[11px] font-semibold text-gray-300 hover:text-rose-300 transition-all cursor-pointer"
+              title="Cerrar sesión de Administrador"
             >
-              <User className="w-3 h-3 text-[#E5C07B]" />
-              <span>Turista</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onSwitchRole && onSwitchRole('merchant')}
-              className="flex items-center gap-1 px-2 py-1.5 rounded-full bg-[#141418] border border-white/10 hover:border-gold-border text-[10px] font-semibold text-gray-300 hover:text-[#F5D77F] transition-all cursor-pointer"
-              title="Ir a vista Comercio"
-            >
-              <Store className="w-3 h-3 text-[#E5C07B]" />
-              <span>Comercio</span>
+              <LogOut className="w-3.5 h-3.5 text-rose-400" />
+              <span>Cerrar sesión</span>
             </button>
           </div>
         </div>
@@ -121,6 +112,7 @@ export default function AdminDashboard({
         {activeTab === 'moderation' && (
           <AdminModerationView
             pendingBusinesses={pendingBusinesses}
+            categories={categories}
             onApproveBusiness={onApproveBusiness}
             onRejectBusiness={onRejectBusiness}
           />
@@ -131,9 +123,11 @@ export default function AdminDashboard({
             businesses={businesses}
             coupons={coupons}
             localities={localities}
+            categories={categories}
             onToggleFeatured={onToggleFeaturedBusiness}
             onTogglePauseBusiness={onTogglePauseBusiness}
             onUpdateBusiness={onUpdateBusiness}
+            onDeleteBusiness={onDeleteBusiness}
           />
         )}
 
@@ -144,6 +138,7 @@ export default function AdminDashboard({
             onToggleLocalityActive={onToggleLocalityActive}
             onCreateLocality={onCreateLocality}
             onUpdateLocality={onUpdateLocality}
+            onDeleteLocality={onDeleteLocality}
           />
         )}
 
@@ -152,6 +147,7 @@ export default function AdminDashboard({
             events={events}
             localities={localities}
             onCreateEvent={onCreateEvent}
+            onUpdateEvent={onUpdateEvent}
             onToggleEventFeatured={onToggleEventFeatured}
             onToggleEventActive={onToggleEventActive}
             onDeleteEvent={onDeleteEvent}

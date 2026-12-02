@@ -44,16 +44,21 @@ import {
   registerPendingBusinessInDb,
   redeemCouponViaRpc,
   createPromotionInDb,
+  updatePromotionInDb,
+  deletePromotionInDb,
   togglePromotionActiveInDb,
   updateBusinessFieldsInDb,
   approvePendingBusinessInDb,
   rejectPendingBusinessInDb,
+  deleteBusinessInDb,
   toggleFeaturedBusinessInDb,
   togglePauseBusinessInDb,
   createLocalityInDb,
   updateLocalityInDb,
   toggleLocalityActiveInDb,
+  deleteLocalityInDb,
   createEventInDb,
+  updateEventInDb,
   toggleEventFeaturedInDb,
   toggleEventActiveInDb,
   deleteEventInDb
@@ -101,6 +106,8 @@ export default function App() {
   const [showTermsModal, setShowTermsModal] = useState(false);
   const [showBusinessRegister, setShowBusinessRegister] = useState(false);
   const [pendingBusinesses, setPendingBusinesses] = useState(comerciosPendientesMock);
+  const [rejectedOwnedBusinesses, setRejectedOwnedBusinesses] = useState([]);
+  const [selectedMerchantBusinessId, setSelectedMerchantBusinessId] = useState(null);
   const [userProfile, setUserProfile] = useState({
     id: null,
     nombre: '',
@@ -149,6 +156,9 @@ export default function App() {
         if (dbState.categories?.length > 0) setCategories(dbState.categories);
         if (Array.isArray(dbState.businesses)) setBusinesses(dbState.businesses);
         if (Array.isArray(dbState.pendingBusinesses)) setPendingBusinesses(dbState.pendingBusinesses);
+        if (Array.isArray(dbState.rejectedOwnedBusinesses)) {
+          setRejectedOwnedBusinesses(dbState.rejectedOwnedBusinesses);
+        }
         if (Array.isArray(dbState.coupons)) setCoupons(dbState.coupons);
         if (Array.isArray(dbState.events)) setEvents(dbState.events);
         if (Array.isArray(dbState.reviews)) setReviews(dbState.reviews);
@@ -286,6 +296,32 @@ export default function App() {
     () => enrichBusinessesWithRealDistance(businesses, userCoords),
     [businesses, userCoords]
   );
+
+  // Blindaje de propiedad: comercios aprobados/pausados y pendientes EXCLUSIVOS del usuario logueado
+  const ownedBusinesses = useMemo(
+    () =>
+      userProfile?.id
+        ? businesses.filter((b) => b.ownerId === userProfile.id)
+        : [],
+    [businesses, userProfile?.id]
+  );
+
+  const pendingOwnedBusinesses = useMemo(
+    () =>
+      userProfile?.id
+        ? pendingBusinesses.filter((b) => b.ownerId === userProfile.id)
+        : [],
+    [pendingBusinesses, userProfile?.id]
+  );
+
+  // Comercio activo en el Panel Comerciante (JAMÁS muestra el local de otro dueño)
+  const activeMerchantBusiness = useMemo(() => {
+    if (ownedBusinesses.length === 0) return null;
+    return (
+      ownedBusinesses.find((b) => b.id === selectedMerchantBusinessId) ||
+      ownedBusinesses[0]
+    );
+  }, [ownedBusinesses, selectedMerchantBusinessId]);
 
   // Captura del evento nativo de instalación PWA (Android / Chrome / Edge)
   useEffect(() => {
@@ -450,6 +486,8 @@ export default function App() {
     setSavedBusinessIds([]);
     setSavedEventIds([]);
     setPendingBusinesses([]);
+    setRejectedOwnedBusinesses([]);
+    setSelectedMerchantBusinessId(null);
     setSelectedBusiness(null);
     setActiveCoupon(null);
     setShowSavedBusinesses(false);
@@ -645,30 +683,65 @@ export default function App() {
   };
 
   // Gestor de Promociones del Comercio: Activar / Pausar
-  const handleToggleCouponActive = (couponId) => {
+  const handleToggleCouponActive = async (couponId) => {
     const target = coupons.find((c) => c.id === couponId);
     const nextActive = target ? !(target.activa !== false) : true;
+    const res = await togglePromotionActiveInDb(couponId, nextActive);
+    if (res && res.ok === false) return res;
+
     setCoupons((prev) =>
       prev.map((c) => (c.id === couponId ? { ...c, activa: nextActive } : c))
     );
-    togglePromotionActiveInDb(couponId, nextActive);
+    return { ok: true, error: null };
   };
 
   // Gestor de Promociones del Comercio: Crear nueva promo QR
-  const handleCreateCoupon = (newCoupon) => {
+  const handleCreateCoupon = async (newCoupon) => {
+    const res = await createPromotionInDb(newCoupon);
+    if (res && res.ok === false) return res;
     setCoupons((prev) => [newCoupon, ...prev]);
-    createPromotionInDb(newCoupon);
+    return { ok: true, error: null };
   };
 
-  // Edición rápida de datos del comercio (horarios, WhatsApp, eslogan)
-  const handleUpdateBusiness = (businessId, updatedFields) => {
+  // Gestor de Promociones del Comercio: Editar promo existente
+  const handleUpdateCoupon = async (couponId, updatedFields) => {
+    const res = await updatePromotionInDb(couponId, updatedFields);
+    if (res && res.ok === false) return res;
+
+    setCoupons((prev) =>
+      prev.map((c) => (c.id === couponId ? { ...c, ...updatedFields } : c))
+    );
+    if (activeCoupon && activeCoupon.id === couponId) {
+      setActiveCoupon((prev) => ({ ...prev, ...updatedFields }));
+    }
+    return { ok: true, error: null };
+  };
+
+  // Gestor de Promociones del Comercio: Eliminar promo definitivamente
+  const handleDeleteCoupon = async (couponId) => {
+    const res = await deletePromotionInDb(couponId);
+    if (res && res.ok === false) return res;
+
+    setCoupons((prev) => prev.filter((c) => c.id !== couponId));
+    if (activeCoupon && activeCoupon.id === couponId) {
+      setActiveCoupon(null);
+    }
+    return { ok: true, error: null };
+  };
+
+  // Edición rápida de datos del comercio (horarios, WhatsApp, eslogan, rubro, localidad)
+  const handleUpdateBusiness = async (businessId, updatedFields) => {
+    const res = await updateBusinessFieldsInDb(businessId, updatedFields);
+    if (res && res.ok === false) {
+      return res;
+    }
     setBusinesses((prev) =>
       prev.map((b) => (b.id === businessId ? { ...b, ...updatedFields } : b))
     );
     if (selectedBusiness && selectedBusiness.id === businessId) {
       setSelectedBusiness((prev) => ({ ...prev, ...updatedFields }));
     }
-    updateBusinessFieldsInDb(businessId, updatedFields);
+    return { ok: true, error: null };
   };
 
   // Publicación de Reseña en Vivo y Sincronización del Promedio de Estrellas del Comercio
@@ -707,33 +780,34 @@ export default function App() {
   };
 
   // Moderación del Admin: Aprobar solicitud de comercio pendiente
-  const handleApprovePendingBusiness = (pendingBiz, cfg = {}) => {
+  const handleApprovePendingBusiness = async (pendingBiz, cfg = {}) => {
     let finalLocalidadId = pendingBiz.localidadId;
     let newLocalityToInsert = null;
 
-    if (pendingBiz.isNewLocalitySuggested && pendingBiz.suggestedLocalityData && cfg.activateNewLocality !== false) {
+    if (
+      pendingBiz.isNewLocalitySuggested &&
+      pendingBiz.suggestedLocalityData &&
+      cfg.activateNewLocality !== false
+    ) {
       const slugId = pendingBiz.suggestedLocalityData.nombre
         .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
         .replace(/[^a-z0-9]+/g, '-')
         .replace(/(^-|-$)/g, '');
-      finalLocalidadId = slugId;
+      finalLocalidadId = slugId || `zona-${Date.now()}`;
 
       newLocalityToInsert = {
-        id: slugId,
+        id: finalLocalidadId,
         nombre: pendingBiz.suggestedLocalityData.nombre,
         subtitulo: pendingBiz.suggestedLocalityData.provincia || 'Argentina',
         provincia: pendingBiz.suggestedLocalityData.provincia || 'Argentina',
         distanciaKm: 350,
-        latCentro: pendingBiz.suggestedLocalityData.lat || -38.0055,
-        lngCentro: pendingBiz.suggestedLocalityData.lng || -57.5426,
+        latCentro: Number(pendingBiz.suggestedLocalityData.lat) || -38.0055,
+        lngCentro: Number(pendingBiz.suggestedLocalityData.lng) || -57.5426,
         radioKm: 15,
         activa: true
       };
-
-      setLocalities((prev) => {
-        if (prev.some((l) => l.id === slugId)) return prev;
-        return [...prev, newLocalityToInsert];
-      });
     }
 
     const finalCategoriaId =
@@ -741,30 +815,63 @@ export default function App() {
         ? cfg.assignedCategoryId || 'experiencias'
         : pendingBiz.categoriaId;
 
-    const approvedBiz = {
-      ...pendingBiz,
-      localidadId: finalLocalidadId,
-      categoriaId: finalCategoriaId,
-      esPremium: Boolean(cfg.markAsPremium),
-      estado: 'aprobado'
-    };
-
-    setBusinesses((prev) => [approvedBiz, ...prev]);
-    setPendingBusinesses((prev) => prev.filter((item) => item.id !== pendingBiz.id));
-
-    approvePendingBusinessInDb(
+    const res = await approvePendingBusinessInDb(
       pendingBiz,
       finalLocalidadId,
       finalCategoriaId,
       Boolean(cfg.markAsPremium),
       newLocalityToInsert
     );
+
+    if (res && res.ok === false) {
+      return res;
+    }
+
+    if (newLocalityToInsert) {
+      setLocalities((prev) => {
+        if (prev.some((l) => l.id === newLocalityToInsert.id)) return prev;
+        return [...prev, newLocalityToInsert];
+      });
+    }
+
+    const approvedBiz = {
+      ...pendingBiz,
+      localidadId: finalLocalidadId,
+      categoriaId: finalCategoriaId,
+      isNewLocalitySuggested: false,
+      isNewCategorySuggested: false,
+      esPremium: Boolean(cfg.markAsPremium),
+      estado: 'aprobado'
+    };
+
+    setBusinesses((prev) => [approvedBiz, ...prev]);
+    setPendingBusinesses((prev) => prev.filter((item) => item.id !== pendingBiz.id));
+    return { ok: true, error: null };
   };
 
-  // Moderación del Admin: Rechazar solicitud de comercio pendiente
-  const handleRejectPendingBusiness = (pendingId) => {
+  // Moderación del Admin: Rechazar solicitud de comercio pendiente (guardando motivo en Supabase)
+  const handleRejectPendingBusiness = async (pendingId, reason = '') => {
+    const res = await rejectPendingBusinessInDb(pendingId, reason);
+    if (res && res.ok === false) {
+      return res;
+    }
     setPendingBusinesses((prev) => prev.filter((item) => item.id !== pendingId));
-    rejectPendingBusinessInDb(pendingId);
+    return { ok: true, error: null };
+  };
+
+  // Gestión del Admin: Eliminar definitivamente un comercio
+  const handleDeleteBusiness = async (businessId) => {
+    const res = await deleteBusinessInDb(businessId);
+    if (res && res.ok === false) {
+      return res;
+    }
+    setBusinesses((prev) => prev.filter((b) => b.id !== businessId));
+    setCoupons((prev) => prev.filter((c) => c.comercioId !== businessId));
+    setReviews((prev) => prev.filter((r) => r.comercioId !== businessId));
+    if (selectedBusiness && selectedBusiness.id === businessId) {
+      setSelectedBusiness(null);
+    }
+    return { ok: true, error: null };
   };
 
   // Gestión del Admin: Activar o quitar estatus de "★ Comercio Destacado"
@@ -797,69 +904,113 @@ export default function App() {
   };
 
   // Gestión del Admin: Localidades Multitenant
-  const handleToggleLocalityActive = (locId) => {
+  const handleToggleLocalityActive = async (locId) => {
     const target = localities.find((l) => l.id === locId);
     const nextActiva = target?.activa === false ? true : false;
+    const res = await toggleLocalityActiveInDb(locId, nextActiva);
+    if (res && res.ok === false) return res;
 
     setLocalities((prev) =>
-      prev.map((l) =>
-        l.id === locId ? { ...l, activa: nextActiva } : l
-      )
+      prev.map((l) => (l.id === locId ? { ...l, activa: nextActiva } : l))
     );
-    toggleLocalityActiveInDb(locId, nextActiva);
+    return { ok: true, error: null };
   };
 
-  const handleCreateLocality = (newLoc) => {
+  const handleCreateLocality = async (newLoc) => {
+    const res = await createLocalityInDb(newLoc);
+    if (res && res.ok === false) return res;
+
     setLocalities((prev) => {
-      if (prev.some((l) => l.id === newLoc.id)) return prev;
+      if (prev.some((l) => l.id === newLoc.id)) {
+        return prev.map((l) => (l.id === newLoc.id ? newLoc : l));
+      }
       return [...prev, newLoc];
     });
-    createLocalityInDb(newLoc);
+    return { ok: true, error: null };
   };
 
-  const handleUpdateLocality = (locId, updatedFields) => {
+  const handleUpdateLocality = async (locId, updatedFields) => {
+    const res = await updateLocalityInDb(locId, updatedFields);
+    if (res && res.ok === false) return res;
+
     setLocalities((prev) =>
       prev.map((l) => (l.id === locId ? { ...l, ...updatedFields } : l))
     );
     if (activeZone && activeZone.id === locId) {
       setActiveZone((prev) => ({ ...prev, ...updatedFields }));
     }
-    updateLocalityInDb(locId, updatedFields);
+    return { ok: true, error: null };
+  };
+
+  const handleDeleteLocality = async (locId) => {
+    const res = await deleteLocalityInDb(locId);
+    if (res && res.ok === false) return res;
+
+    setLocalities((prev) => prev.filter((l) => l.id !== locId));
+    if (activeZone && activeZone.id === locId) {
+      const remaining = localities.filter((l) => l.id !== locId);
+      if (remaining[0]) setActiveZone(remaining[0]);
+    }
+    return { ok: true, error: null };
   };
 
   // Gestión del Admin: Cartelera de Eventos Municipales y Culturales
-  const handleCreateEvent = (newEvt) => {
+  const handleCreateEvent = async (newEvt) => {
+    const res = await createEventInDb(newEvt);
+    if (res && res.ok === false) return res;
     setEvents((prev) => [newEvt, ...prev]);
-    createEventInDb(newEvt);
+    return { ok: true, error: null };
   };
 
-  const handleToggleEventFeatured = (evtId) => {
+  const handleUpdateEvent = async (evtId, updatedEvt) => {
+    const res = await updateEventInDb(evtId, updatedEvt);
+    if (res && res.ok === false) return res;
+    setEvents((prev) =>
+      prev.map((e) => (e.id === evtId ? { ...e, ...updatedEvt, id: evtId } : e))
+    );
+    if (selectedEvent && selectedEvent.id === evtId) {
+      setSelectedEvent((prev) => ({ ...prev, ...updatedEvt, id: evtId }));
+    }
+    return { ok: true, error: null };
+  };
+
+  const handleToggleEventFeatured = async (evtId) => {
     const target = events.find((e) => e.id === evtId);
     const nextFeatured = target ? !target.esDestacado : true;
+    const res = await toggleEventFeaturedInDb(evtId, nextFeatured);
+    if (res && res.ok === false) return res;
 
     setEvents((prev) =>
       prev.map((e) =>
         e.id === evtId ? { ...e, esDestacado: nextFeatured } : e
       )
     );
-    toggleEventFeaturedInDb(evtId, nextFeatured);
+    return { ok: true, error: null };
   };
 
-  const handleToggleEventActive = (evtId) => {
+  const handleToggleEventActive = async (evtId) => {
     const target = events.find((e) => e.id === evtId);
     const nextActivo = target?.activo === false ? true : false;
+    const res = await toggleEventActiveInDb(evtId, nextActivo);
+    if (res && res.ok === false) return res;
 
     setEvents((prev) =>
       prev.map((e) =>
         e.id === evtId ? { ...e, activo: nextActivo } : e
       )
     );
-    toggleEventActiveInDb(evtId, nextActivo);
+    return { ok: true, error: null };
   };
 
-  const handleDeleteEvent = (evtId) => {
+  const handleDeleteEvent = async (evtId) => {
+    const res = await deleteEventInDb(evtId);
+    if (res && res.ok === false) return res;
+
     setEvents((prev) => prev.filter((e) => e.id !== evtId));
-    deleteEventInDb(evtId);
+    if (selectedEvent && selectedEvent.id === evtId) {
+      setSelectedEvent(null);
+    }
+    return { ok: true, error: null };
   };
 
   return (
@@ -882,12 +1033,16 @@ export default function App() {
           )}
           {isCheckingSession ? (
             <div className="w-full min-h-screen bg-[#07080B] flex flex-col items-center justify-center p-6 text-center space-y-4">
-              <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-[#F5D77F] via-[#D4AF37] to-[#AA7C26] flex items-center justify-center shadow-gold-glow animate-pulse">
-                <span className="font-serif font-black text-xl text-[#0B0B0E]">IL</span>
+              <div className="w-20 h-20 rounded-2xl bg-black border border-[#D4AF37]/40 overflow-hidden flex items-center justify-center shadow-gold-glow animate-pulse">
+                <img
+                  src="/logo.webp"
+                  alt="LATITUD"
+                  className="w-full h-full object-contain p-1"
+                />
               </div>
               <div className="space-y-1">
-                <p className="font-serif text-lg font-bold text-[#F5D77F] tracking-wider">
-                  I LOVE CARLOS PAZ
+                <p className="font-serif text-xl font-bold text-transparent bg-clip-text bg-gradient-to-b from-[#FAF6EE] via-[#E5C07B] to-[#D4AF37] tracking-[0.22em]">
+                  LATITUD
                 </p>
                 <p className="text-[11px] text-gray-400">
                   Verificando sesión segura...
@@ -932,19 +1087,29 @@ export default function App() {
             />
           ) : showBusinessRegister ? (
             <BusinessRegisterView
+              localities={localities.filter((l) => l.activa !== false)}
+              categories={categories}
+              defaultLocalityId={activeZone?.id || localities[0]?.id || 'carlos-paz'}
               onBack={() => setShowBusinessRegister(false)}
-              onCompleteRegistration={(newBiz) => {
-                setPendingBusinesses((prev) => [newBiz, ...prev]);
-                registerPendingBusinessInDb(newBiz);
+              onCompleteRegistration={async (newBiz) => {
+                const payloadWithOwner = {
+                  ...newBiz,
+                  ownerId: userProfile?.id || null
+                };
+                const res = await registerPendingBusinessInDb(payloadWithOwner);
+                if (res && res.ok === false) {
+                  return res;
+                }
+                setPendingBusinesses((prev) => [payloadWithOwner, ...prev]);
+                return { ok: true, error: null };
               }}
             />
           ) : currentRole === 'merchant' ? (
             <MerchantDashboard
-              merchantBusiness={
-                businesses.find((b) => userProfile?.id && b.ownerId === userProfile.id) ||
-                businesses[0] ||
-                null
-              }
+              merchantBusiness={activeMerchantBusiness}
+              ownedBusinesses={ownedBusinesses}
+              categories={categories}
+              onSelectBusiness={setSelectedMerchantBusinessId}
               activeTab={merchantTab}
               onTabChange={setMerchantTab}
               onSwitchToTourist={() => setCurrentRole('tourist')}
@@ -953,27 +1118,33 @@ export default function App() {
               onValidateCoupon={handleValidateMerchantCoupon}
               onToggleCouponActive={handleToggleCouponActive}
               onCreateCoupon={handleCreateCoupon}
+              onUpdateCoupon={handleUpdateCoupon}
+              onDeleteCoupon={handleDeleteCoupon}
               onUpdateBusiness={handleUpdateBusiness}
             />
           ) : currentRole === 'admin' ? (
             <AdminDashboard
               activeTab={adminTab}
               onTabChange={setAdminTab}
-              onSwitchRole={(role) => setCurrentRole(role)}
+              onLogout={handleLogout}
               businesses={businesses}
               pendingBusinesses={pendingBusinesses}
               coupons={coupons}
               localities={localities}
+              categories={categories}
               events={events}
               onApproveBusiness={handleApprovePendingBusiness}
               onRejectBusiness={handleRejectPendingBusiness}
               onToggleFeaturedBusiness={handleToggleFeaturedBusiness}
               onTogglePauseBusiness={handleTogglePauseBusiness}
               onUpdateBusiness={handleUpdateBusiness}
+              onDeleteBusiness={handleDeleteBusiness}
               onToggleLocalityActive={handleToggleLocalityActive}
               onCreateLocality={handleCreateLocality}
               onUpdateLocality={handleUpdateLocality}
+              onDeleteLocality={handleDeleteLocality}
               onCreateEvent={handleCreateEvent}
+              onUpdateEvent={handleUpdateEvent}
               onToggleEventFeatured={handleToggleEventFeatured}
               onToggleEventActive={handleToggleEventActive}
               onDeleteEvent={handleDeleteEvent}
@@ -1086,14 +1257,13 @@ export default function App() {
                     }}
                     savedCount={savedBusinessIds.length + savedEventIds.length}
                     redeemedCount={coupons.reduce((acc, c) => acc + (c.misCanjesCount ?? 0), 0)}
-                    hasOwnedBusiness={Boolean(
-                      userProfile?.id && businesses.some((b) => b.ownerId === userProfile.id)
-                    )}
+                    ownedBusinesses={ownedBusinesses}
+                    pendingOwnedBusinesses={pendingOwnedBusinesses}
+                    rejectedOwnedBusinesses={rejectedOwnedBusinesses}
                     onOpenSavedBusinesses={() => setShowSavedBusinesses(true)}
                     onOpenSecurity={() => setShowSecurityModal(true)}
                     onOpenTerms={() => setShowTermsModal(true)}
                     onRegisterBusiness={() => setShowBusinessRegister(true)}
-                    currentRole={currentRole}
                     onRoleChange={handleProtectedRoleSwitch}
                     onLogout={handleLogout}
                   />

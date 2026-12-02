@@ -1,18 +1,14 @@
 import React, { useState } from 'react';
 import {
-  Store,
   Star,
   Search,
   X,
-  MapPin,
-  Tag,
-  Clock,
-  Phone,
   Pencil,
   Save,
   CheckCircle2,
-  Sparkles,
-  QrCode
+  Trash2,
+  AlertCircle,
+  MapPin
 } from 'lucide-react';
 import { categoriasMock } from '../../data/mocks/categorias';
 
@@ -20,24 +16,44 @@ export default function AdminBusinessesView({
   businesses = [],
   coupons = [],
   localities = [],
+  categories = [],
   onToggleFeatured,
   onTogglePauseBusiness,
-  onUpdateBusiness
+  onUpdateBusiness,
+  onDeleteBusiness
 }) {
+  const availableCategories =
+    categories && categories.length > 0 ? categories : categoriasMock;
+
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'featured' | 'standard' | 'paused'
+  const [localityFilter, setLocalityFilter] = useState('all');
   const [editingBizId, setEditingBizId] = useState(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const [editForm, setEditForm] = useState({});
-  const [feedbackMsg, setFeedbackMsg] = useState('');
+  const [feedback, setFeedback] = useState(null);
 
   const featuredCount = businesses.filter((b) => b.esPremium).length;
   const pausedCount = businesses.filter((b) => b.estado === 'pausado').length;
   const activeCount = businesses.length - pausedCount;
 
+  const showFeedback = (type, text) => {
+    setFeedback({ type, text });
+    setTimeout(() => setFeedback(null), 3500);
+  };
+
   const filteredBusinesses = businesses
     .filter((biz) => {
+      if (localityFilter !== 'all' && biz.localidadId !== localityFilter) {
+        return false;
+      }
       if (statusFilter === 'featured' && !biz.esPremium) return false;
-      if (statusFilter === 'standard' && (biz.esPremium || biz.estado === 'pausado')) return false;
+      if (
+        statusFilter === 'standard' &&
+        (biz.esPremium || biz.estado === 'pausado')
+      ) {
+        return false;
+      }
       if (statusFilter === 'paused' && biz.estado !== 'pausado') return false;
 
       const q = searchQuery.trim().toLowerCase();
@@ -51,6 +67,7 @@ export default function AdminBusinessesView({
     .sort((a, b) => (b.esPremium ? 1 : 0) - (a.esPremium ? 1 : 0));
 
   const handleStartEdit = (biz) => {
+    setConfirmDeleteId(null);
     if (editingBizId === biz.id) {
       setEditingBizId(null);
       return;
@@ -59,30 +76,45 @@ export default function AdminBusinessesView({
     setEditForm({
       nombre: biz.nombre || '',
       eslogan: biz.eslogan || '',
-      localidadId: biz.localidadId || 'carlos-paz',
-      categoriaId: biz.categoriaId || 'gastronomia',
+      localidadId: biz.localidadId || localities[0]?.id || 'carlos-paz',
+      categoriaId: biz.categoriaId || availableCategories[0]?.id || 'gastronomia',
       direccion: biz.direccion || '',
       horario: biz.horario || '',
       whatsapp: biz.whatsapp || ''
     });
   };
 
-  const handleSaveEdit = (e, bizId) => {
+  const handleSaveEdit = async (e, bizId) => {
     e.preventDefault();
-    if (onUpdateBusiness) {
-      onUpdateBusiness(bizId, editForm);
+    const res = onUpdateBusiness
+      ? await onUpdateBusiness(bizId, editForm)
+      : { ok: true };
+    if (res && res.ok === false) {
+      showFeedback('error', `Error al guardar cambios: ${res.error || 'Revisá tu conexión'}`);
+      return;
     }
     setEditingBizId(null);
-    setFeedbackMsg('Datos del comercio actualizados en el directorio público.');
-    setTimeout(() => setFeedbackMsg(''), 3500);
+    showFeedback('success', 'Datos del comercio actualizados en el directorio público.');
+  };
+
+  const handleConfirmDelete = async (biz) => {
+    const res = onDeleteBusiness
+      ? await onDeleteBusiness(biz.id)
+      : { ok: true };
+    setConfirmDeleteId(null);
+    if (res && res.ok === false) {
+      showFeedback('error', `No se pudo eliminar "${biz.nombre}": ${res.error || 'Error de servidor'}`);
+      return;
+    }
+    showFeedback('success', `Comercio "${biz.nombre}" eliminado definitivamente.`);
   };
 
   const getLocalityName = (locId) => {
-    return localities.find((l) => l.id === locId)?.nombre || 'Carlos Paz';
+    return localities.find((l) => l.id === locId)?.nombre || 'Sin localidad';
   };
 
   const getCategoryName = (catId) => {
-    return categoriasMock.find((c) => c.id === catId)?.nombre || 'General';
+    return availableCategories.find((c) => c.id === catId)?.nombre || 'General';
   };
 
   return (
@@ -118,33 +150,66 @@ export default function AdminBusinessesView({
         </div>
       </div>
 
-      {/* Mensaje de confirmación */}
-      {feedbackMsg && (
-        <div className="p-3 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 text-xs text-emerald-300 flex items-center gap-2 animate-fadeIn">
-          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-          <span>{feedbackMsg}</span>
+      {/* Mensaje de confirmación / error */}
+      {feedback && (
+        <div
+          className={`p-3 rounded-2xl border text-xs flex items-center gap-2 animate-fadeIn ${
+            feedback.type === 'error'
+              ? 'bg-red-500/15 border-red-500/30 text-red-300'
+              : 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
+          }`}
+        >
+          {feedback.type === 'error' ? (
+            <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />
+          ) : (
+            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+          )}
+          <span>{feedback.text}</span>
         </div>
       )}
 
-      {/* 2. Buscador y Filtros de Estado */}
+      {/* 2. Buscador, Filtro por Localidad y Filtros de Estado */}
       <div className="space-y-2.5">
-        <div className="relative flex items-center">
-          <Search className="absolute left-3.5 w-3.5 h-3.5 text-[#E5C07B]" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Buscar comercio por nombre o dirección..."
-            className="w-full bg-[#141418] border border-white/10 focus:border-[#D4AF37] rounded-2xl py-2.5 pl-9 pr-9 text-xs text-white placeholder-gray-500 focus:outline-none"
-          />
-          {searchQuery && (
-            <button
-              type="button"
-              onClick={() => setSearchQuery('')}
-              className="absolute right-3 w-5 h-5 rounded-full bg-white/10 flex items-center justify-center text-gray-400 hover:text-white cursor-pointer"
-            >
-              <X className="w-3 h-3" />
-            </button>
+        <div className="flex gap-2">
+          <div className="relative flex-1 flex items-center">
+            <Search className="absolute left-3.5 w-3.5 h-3.5 text-[#E5C07B]" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Buscar comercio..."
+              className="w-full bg-[#141418] border border-white/10 focus:border-[#D4AF37] rounded-2xl py-2.5 pl-9 pr-8 text-xs text-white placeholder-gray-500 focus:outline-none"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="absolute right-2.5 w-5 h-5 rounded-full bg-white/10 flex items-center justify-center text-gray-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            )}
+          </div>
+
+          {localities.length > 1 && (
+            <div className="relative shrink-0">
+              <MapPin className="w-3.5 h-3.5 text-[#E5C07B] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <select
+                value={localityFilter}
+                onChange={(e) => setLocalityFilter(e.target.value)}
+                className="h-full bg-[#141418] border border-white/10 focus:border-[#D4AF37] rounded-2xl pl-7 pr-3 text-[11px] text-white font-semibold focus:outline-none cursor-pointer"
+                title="Filtrar por localidad"
+              >
+                <option value="all" className="bg-[#141418]">
+                  Todas las zonas
+                </option>
+                {localities.map((loc) => (
+                  <option key={loc.id} value={loc.id} className="bg-[#141418]">
+                    {loc.nombre}
+                  </option>
+                ))}
+              </select>
+            </div>
           )}
         </div>
 
@@ -174,30 +239,36 @@ export default function AdminBusinessesView({
         </div>
       </div>
 
-      {/* 3. Listado de Comercios con Control de Destacados y Edición Oficial */}
+      {/* 3. Listado de Comercios con Control de Destacados, Edición Oficial y Borrado Seguro */}
       <div className="space-y-3.5">
         {filteredBusinesses.length === 0 ? (
           <div className="p-8 rounded-3xl bg-[#141418] border border-white/5 text-center space-y-2">
             <p className="text-xs font-semibold text-gray-300">
               No hay comercios en esta vista
             </p>
-            <button
-              type="button"
-              onClick={() => {
-                setSearchQuery('');
-                setStatusFilter('all');
-              }}
-              className="text-[11px] text-[#E5C07B] hover:underline cursor-pointer"
-            >
-              Ver todos los locales
-            </button>
+            {(searchQuery || statusFilter !== 'all' || localityFilter !== 'all') && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery('');
+                  setStatusFilter('all');
+                  setLocalityFilter('all');
+                }}
+                className="text-[11px] text-[#E5C07B] hover:underline cursor-pointer"
+              >
+                Ver todos los locales
+              </button>
+            )}
           </div>
         ) : (
           filteredBusinesses.map((biz) => {
             const isPaused = biz.estado === 'pausado';
             const isFeatured = Boolean(biz.esPremium);
             const isEditing = editingBizId === biz.id;
-            const storeCoupons = coupons.filter((c) => c.comercioId === biz.id);
+            const isConfirmingDelete = confirmDeleteId === biz.id;
+            const activeStoreCoupons = coupons.filter(
+              (c) => c.comercioId === biz.id && c.activa !== false
+            );
 
             return (
               <div
@@ -210,8 +281,8 @@ export default function AdminBusinessesView({
                     : 'bg-[#141418] border-white/5'
                 }`}
               >
-                {/* Fila Superior: Foto e Identidad */}
-                <div className="flex items-start justify-between gap-3">
+                {/* Fila Superior: Foto, Identidad y Botones Editar / Eliminar */}
+                <div className="flex items-start justify-between gap-2">
                   <div className="flex items-start gap-3 min-w-0">
                     <div className="relative w-14 h-14 rounded-2xl overflow-hidden shrink-0 border border-white/10 bg-[#0B0B0E]">
                       <img
@@ -243,25 +314,70 @@ export default function AdminBusinessesView({
                         {biz.nombre}
                       </h3>
                       <p className="text-[11px] text-gray-400 truncate">
-                        📍 {getLocalityName(biz.localidadId)} • 🏷️ {getCategoryName(biz.categoriaId)}
+                        📍 {getLocalityName(biz.localidadId)} • 🏷️{' '}
+                        {getCategoryName(biz.categoriaId)}
                       </p>
                     </div>
                   </div>
 
-                  {/* Botón Editar Ficha Oficial */}
-                  <button
-                    type="button"
-                    onClick={() => handleStartEdit(biz)}
-                    className={`w-8 h-8 rounded-xl border flex items-center justify-center transition-all cursor-pointer shrink-0 ${
-                      isEditing
-                        ? 'bg-[#D4AF37] border-[#D4AF37] text-[#0B0B0E]'
-                        : 'bg-white/5 border-white/10 text-gray-400 hover:text-white hover:border-gold-border'
-                    }`}
-                    title="Editar rubro, dirección o datos del comercio"
-                  >
-                    <Pencil className="w-3.5 h-3.5" />
-                  </button>
+                  {/* Acciones Editar y Eliminar */}
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleStartEdit(biz)}
+                      className={`w-8 h-8 rounded-xl border flex items-center justify-center transition-all cursor-pointer ${
+                        isEditing
+                          ? 'bg-[#D4AF37] border-[#D4AF37] text-[#0B0B0E]'
+                          : 'bg-white/5 border-white/10 text-gray-400 hover:text-white hover:border-gold-border'
+                      }`}
+                      title="Editar rubro, dirección o datos del comercio"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                    {onDeleteBusiness && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingBizId(null);
+                          setConfirmDeleteId(isConfirmingDelete ? null : biz.id);
+                        }}
+                        className={`w-8 h-8 rounded-xl border flex items-center justify-center transition-all cursor-pointer ${
+                          isConfirmingDelete
+                            ? 'bg-red-500 border-red-500 text-black'
+                            : 'bg-white/5 border-white/10 text-gray-400 hover:text-red-400 hover:border-red-500/40'
+                        }`}
+                        title="Eliminar comercio definitivamente"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
                 </div>
+
+                {/* Confirmación Segura de Borrado Definitivo */}
+                {isConfirmingDelete && (
+                  <div className="p-3.5 rounded-2xl bg-red-500/10 border border-red-500/40 space-y-2.5 animate-fadeIn">
+                    <p className="text-xs text-red-200 leading-snug">
+                      ¿Eliminar definitivamente <strong>&quot;{biz.nombre}&quot;</strong>? Se borrarán también sus promociones QR y reseñas asociadas.
+                    </p>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(null)}
+                        className="py-2 rounded-xl bg-white/5 text-xs font-semibold text-gray-300 hover:text-white cursor-pointer"
+                      >
+                        Cancelar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleConfirmDelete(biz)}
+                        className="py-2 rounded-xl bg-red-500 hover:bg-red-400 text-black font-bold text-xs cursor-pointer"
+                      >
+                        Sí, Eliminar
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 {/* Controles Rápidos del Admin: Toggle Destacado + Toggle Visible/Pausado */}
                 <div className="grid grid-cols-2 gap-2 pt-1">
@@ -275,14 +391,20 @@ export default function AdminBusinessesView({
                         : 'bg-[#0B0B0E] border-white/10 text-gray-300 hover:border-[#D4AF37]/60 hover:text-[#F5D77F]'
                     }`}
                   >
-                    <Star className={`w-3.5 h-3.5 ${isFeatured ? 'fill-[#0B0B0E]' : 'text-[#E5C07B]'}`} />
+                    <Star
+                      className={`w-3.5 h-3.5 ${
+                        isFeatured ? 'fill-[#0B0B0E]' : 'text-[#E5C07B]'
+                      }`}
+                    />
                     <span>{isFeatured ? 'Destacado Activo' : 'Destacar Local'}</span>
                   </button>
 
                   {/* Toggle Pausar / Reactivar Local */}
                   <button
                     type="button"
-                    onClick={() => onTogglePauseBusiness && onTogglePauseBusiness(biz.id)}
+                    onClick={() =>
+                      onTogglePauseBusiness && onTogglePauseBusiness(biz.id)
+                    }
                     className={`py-2.5 px-3 rounded-2xl border text-[11px] font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                       isPaused
                         ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/25'
@@ -293,7 +415,7 @@ export default function AdminBusinessesView({
                   </button>
                 </div>
 
-                {/* Formulario Desplegable de Edición Administrativa (Rubro, Localidad, Dirección, Horarios) */}
+                {/* Formulario Desplegable de Edición Administrativa */}
                 {isEditing && (
                   <form
                     onSubmit={(e) => handleSaveEdit(e, biz.id)}
@@ -313,25 +435,55 @@ export default function AdminBusinessesView({
                     </div>
 
                     <div className="space-y-1">
-                      <label className="text-[10px] text-gray-400 block">Nombre comercial</label>
+                      <label className="text-[10px] text-gray-400 block">
+                        Nombre comercial
+                      </label>
                       <input
                         type="text"
+                        required
                         value={editForm.nombre}
-                        onChange={(e) => setEditForm({ ...editForm, nombre: e.target.value })}
+                        onChange={(e) =>
+                          setEditForm({ ...editForm, nombre: e.target.value })
+                        }
+                        className="w-full bg-[#141418] border border-white/10 focus:border-[#D4AF37] rounded-xl px-3 py-2 text-xs text-white focus:outline-none"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-[10px] text-gray-400 block">
+                        Eslogan / Subtítulo
+                      </label>
+                      <input
+                        type="text"
+                        value={editForm.eslogan}
+                        onChange={(e) =>
+                          setEditForm({ ...editForm, eslogan: e.target.value })
+                        }
                         className="w-full bg-[#141418] border border-white/10 focus:border-[#D4AF37] rounded-xl px-3 py-2 text-xs text-white focus:outline-none"
                       />
                     </div>
 
                     <div className="grid grid-cols-2 gap-2">
                       <div className="space-y-1">
-                        <label className="text-[10px] text-gray-400 block">Localidad</label>
+                        <label className="text-[10px] text-gray-400 block">
+                          Localidad
+                        </label>
                         <select
                           value={editForm.localidadId}
-                          onChange={(e) => setEditForm({ ...editForm, localidadId: e.target.value })}
+                          onChange={(e) =>
+                            setEditForm({
+                              ...editForm,
+                              localidadId: e.target.value
+                            })
+                          }
                           className="w-full bg-[#141418] border border-white/10 focus:border-[#D4AF37] rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none"
                         >
                           {localities.map((loc) => (
-                            <option key={loc.id} value={loc.id} className="bg-[#141418]">
+                            <option
+                              key={loc.id}
+                              value={loc.id}
+                              className="bg-[#141418]"
+                            >
                               {loc.nombre}
                             </option>
                           ))}
@@ -339,14 +491,25 @@ export default function AdminBusinessesView({
                       </div>
 
                       <div className="space-y-1">
-                        <label className="text-[10px] text-gray-400 block">Rubro Oficial</label>
+                        <label className="text-[10px] text-gray-400 block">
+                          Rubro Oficial
+                        </label>
                         <select
                           value={editForm.categoriaId}
-                          onChange={(e) => setEditForm({ ...editForm, categoriaId: e.target.value })}
+                          onChange={(e) =>
+                            setEditForm({
+                              ...editForm,
+                              categoriaId: e.target.value
+                            })
+                          }
                           className="w-full bg-[#141418] border border-white/10 focus:border-[#D4AF37] rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none"
                         >
-                          {categoriasMock.map((cat) => (
-                            <option key={cat.id} value={cat.id} className="bg-[#141418]">
+                          {availableCategories.map((cat) => (
+                            <option
+                              key={cat.id}
+                              value={cat.id}
+                              className="bg-[#141418]"
+                            >
                               {cat.nombre}
                             </option>
                           ))}
@@ -355,32 +518,44 @@ export default function AdminBusinessesView({
                     </div>
 
                     <div className="space-y-1">
-                      <label className="text-[10px] text-gray-400 block">Dirección verificada</label>
+                      <label className="text-[10px] text-gray-400 block">
+                        Dirección verificada
+                      </label>
                       <input
                         type="text"
                         value={editForm.direccion}
-                        onChange={(e) => setEditForm({ ...editForm, direccion: e.target.value })}
+                        onChange={(e) =>
+                          setEditForm({ ...editForm, direccion: e.target.value })
+                        }
                         className="w-full bg-[#141418] border border-white/10 focus:border-[#D4AF37] rounded-xl px-3 py-2 text-xs text-white focus:outline-none"
                       />
                     </div>
 
                     <div className="grid grid-cols-2 gap-2">
                       <div className="space-y-1">
-                        <label className="text-[10px] text-gray-400 block">Horarios</label>
+                        <label className="text-[10px] text-gray-400 block">
+                          Horarios
+                        </label>
                         <input
                           type="text"
                           value={editForm.horario}
-                          onChange={(e) => setEditForm({ ...editForm, horario: e.target.value })}
+                          onChange={(e) =>
+                            setEditForm({ ...editForm, horario: e.target.value })
+                          }
                           className="w-full bg-[#141418] border border-white/10 focus:border-[#D4AF37] rounded-xl px-3 py-2 text-xs text-white focus:outline-none"
                         />
                       </div>
 
                       <div className="space-y-1">
-                        <label className="text-[10px] text-gray-400 block">WhatsApp</label>
+                        <label className="text-[10px] text-gray-400 block">
+                          WhatsApp
+                        </label>
                         <input
                           type="text"
                           value={editForm.whatsapp}
-                          onChange={(e) => setEditForm({ ...editForm, whatsapp: e.target.value })}
+                          onChange={(e) =>
+                            setEditForm({ ...editForm, whatsapp: e.target.value })
+                          }
                           className="w-full bg-[#141418] border border-white/10 focus:border-[#D4AF37] rounded-xl px-3 py-2 text-xs text-white focus:outline-none"
                         />
                       </div>
@@ -402,7 +577,10 @@ export default function AdminBusinessesView({
                     {isFeatured ? '★ Posicionado 1° en Inicio' : 'Listado estándar'}
                   </span>
                   <span className="text-[#E5C07B] font-semibold">
-                    {storeCoupons.length} {storeCoupons.length === 1 ? 'cupón activo' : 'cupones activos'}
+                    {activeStoreCoupons.length}{' '}
+                    {activeStoreCoupons.length === 1
+                      ? 'cupón activo'
+                      : 'cupones activos'}
                   </span>
                 </div>
               </div>

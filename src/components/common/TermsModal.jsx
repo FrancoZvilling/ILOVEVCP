@@ -49,7 +49,7 @@ export default function TermsModal({ onClose }) {
               <span>2. Beneficios y Cupones Gratuitos</span>
             </div>
             <p className="text-gray-400 text-[11px]">
-              El acceso a los descuentos de <strong className="text-white">I LOVE CARLOS PAZ</strong> es 100% gratuito para el turista o residente. Nunca te solicitaremos datos bancarios ni números de tarjeta de crédito. Los beneficios se validan directamente en el comercio mostrando tu código QR.
+              El acceso a los descuentos de <strong className="text-white">LATITUD</strong> es 100% gratuito para el turista o residente. Nunca te solicitaremos datos bancarios ni números de tarjeta de crédito. Los beneficios se validan directamente en el comercio mostrando tu código QR.
             </p>
           </div>
 
@@ -65,7 +65,7 @@ export default function TermsModal({ onClose }) {
           </div>
 
           <div className="text-[10px] text-gray-400 text-center pt-1">
-            Versión actualizada para la temporada 2026 • Villa Carlos Paz
+            Versión actualizada 2026 • LATITUD
           </div>
         </div>
 

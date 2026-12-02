@@ -117,7 +117,7 @@ export default function ActiveCouponModal({
         <div className="p-5 overflow-y-auto space-y-4 text-center">
           <div>
             <span className="text-[10px] tracking-widest text-[#E5C07B] uppercase font-bold">
-              MEMBRESÍA I LOVE CARLOS PAZ
+              MEMBRESÍA LATITUD
             </span>
             <h2 className="font-serif text-xl font-bold text-white mt-0.5">
               {coupon.titulo}

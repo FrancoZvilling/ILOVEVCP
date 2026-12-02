@@ -208,13 +208,22 @@ export default function ZoneSelector({
       <div className="relative z-10">
         {/* Header de Marca + Botón para Re-detectar GPS */}
         <header className="flex items-center justify-between pt-4 pb-5">
-          <div>
-            <h1 className="font-serif text-2xl tracking-wider text-transparent bg-clip-text bg-gradient-to-r from-[#F5D77F] via-[#D4AF37] to-[#AA7C26] font-bold leading-none">
-              I LOVE
-            </h1>
-            <span className="text-[11px] tracking-wide text-[#C9A66B]/90 font-medium lowercase block mt-1">
-              selector de localidad
-            </span>
+          <div className="flex items-center gap-2.5">
+            <div className="w-10 h-10 rounded-xl bg-black border border-[#D4AF37]/40 overflow-hidden shrink-0 shadow-sm">
+              <img
+                src="/logo.webp"
+                alt="LATITUD"
+                className="w-full h-full object-contain p-0.5"
+              />
+            </div>
+            <div>
+              <h1 className="font-serif text-xl tracking-[0.18em] text-transparent bg-clip-text bg-gradient-to-r from-[#F5D77F] via-[#D4AF37] to-[#AA7C26] font-bold leading-none">
+                LATITUD
+              </h1>
+              <span className="text-[11px] tracking-wide text-[#C9A66B]/90 font-medium lowercase block mt-1">
+                selector de localidad
+              </span>
+            </div>
           </div>
 
           <button

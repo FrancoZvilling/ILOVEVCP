@@ -1,6 +1,6 @@
 {
-  "name": "I LOVE CARLOS PAZ | Guía Oficial & Beneficios",
-  "short_name": "I LOVE",
+  "name": "LATITUD | Guía Oficial & Beneficios",
+  "short_name": "LATITUD",
   "description": "Guía turística multitenant, descuentos exclusivos con cupones QR, mapa interactivo y cartelera de eventos culturales.",
   "start_url": "/?source=pwa",
   "scope": "/",
@@ -12,10 +12,16 @@
   "categories": ["travel", "lifestyle", "food", "shopping"],
   "icons": [
     {
+      "src": "/logo.webp",
+      "sizes": "512x512",
+      "type": "image/webp",
+      "purpose": "any maskable"
+    },
+    {
       "src": "/favicon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "purpose": "any"
     }
   ]
 }

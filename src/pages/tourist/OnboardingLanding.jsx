@@ -5,7 +5,7 @@ export default function OnboardingLanding({ onStartExploring, canInstallPwa = fa
   const benefits = [
     {
       id: 'discover',
-      title: 'Descubrí todo Carlos Paz',
+      title: 'Descubrí tu destino',
       description: 'Explorá atractivos, gastronomía y eventos locales',
       icon: Compass,
     },
@@ -48,22 +48,29 @@ export default function OnboardingLanding({ onStartExploring, canInstallPwa = fa
         <div className="absolute top-0 left-1/2 -translate-x-1/2 w-80 h-60 bg-[#D4AF37]/10 rounded-full blur-3xl pointer-events-none" />
       </div>
 
-      {/* 2. Header de Marca (Estilo Serif de Alto Impacto) */}
-      <div className="relative z-10 pt-6 text-center">
-        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#D4AF37]/10 border border-[#D4AF37]/30 text-[#F5D77F] text-[10px] font-bold tracking-widest uppercase mb-3">
+      {/* 2. Header de Marca (Estilo Serif de Alto Impacto + Logo Oficial) */}
+      <div className="relative z-10 pt-5 text-center">
+        <div className="flex justify-center mb-3">
+          <div className="w-20 h-20 rounded-2xl bg-black border border-[#D4AF37]/40 overflow-hidden flex items-center justify-center shadow-[0_0_28px_rgba(212,175,55,0.3)]">
+            <img
+              src="/logo.webp"
+              alt="LATITUD"
+              className="w-full h-full object-contain p-1"
+            />
+          </div>
+        </div>
+
+        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#D4AF37]/10 border border-[#D4AF37]/30 text-[#F5D77F] text-[10px] font-bold tracking-widest uppercase mb-2.5">
           <Sparkles className="w-3 h-3 text-[#F5D77F]" />
           GUÍA EXCLUSIVA
         </div>
 
-        <h1 className="font-serif text-3xl sm:text-4xl font-bold tracking-wider text-transparent bg-clip-text bg-gradient-to-b from-[#FAF6EE] via-[#E5C07B] to-[#D4AF37] leading-tight">
-          I LOVE
+        <h1 className="font-serif text-4xl font-bold tracking-[0.22em] text-transparent bg-clip-text bg-gradient-to-b from-[#FAF6EE] via-[#E5C07B] to-[#D4AF37] leading-tight">
+          LATITUD
         </h1>
-        <h2 className="font-serif text-2xl sm:text-3xl font-bold tracking-[0.18em] text-transparent bg-clip-text bg-gradient-to-b from-[#FAF6EE] via-[#E5C07B] to-[#C9A66B] mt-0.5">
-          CARLOS PAZ
-        </h2>
 
         <p className="font-sans text-xs tracking-wide text-[#E5C07B]/90 font-medium mt-2">
-          Tu guía oficial de Villa Carlos Paz
+          Tu guía turística oficial y beneficios exclusivos
         </p>
       </div>
 

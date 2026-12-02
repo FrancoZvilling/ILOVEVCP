@@ -1,75 +1,194 @@
 import React, { useState } from 'react';
-import { 
-  Store, 
-  Sparkles, 
-  Heart, 
-  CheckCircle2, 
-  MapPin, 
-  ChevronRight, 
-  ShieldCheck, 
-  Bell, 
-  FileText, 
-  LogOut, 
+import {
+  Store,
+  Sparkles,
+  Heart,
+  CheckCircle2,
+  MapPin,
+  ChevronRight,
+  ShieldCheck,
+  Bell,
+  FileText,
+  LogOut,
   ArrowRight,
   UserCheck,
-  Bookmark
+  Bookmark,
+  Clock,
+  AlertCircle,
+  Plus
 } from 'lucide-react';
 
-export default function ProfileView({ 
+export default function ProfileView({
   user = {
     nombre: '',
     email: '',
     telefono: '',
     iniciales: 'TU',
-    zona: 'Carlos Paz',
+    zona: 'tu ciudad',
     rol: 'tourist'
   },
   savedCount = 0,
   redeemedCount = 0,
-  hasOwnedBusiness = false,
+  ownedBusinesses = [],
+  pendingOwnedBusinesses = [],
+  rejectedOwnedBusinesses = [],
   onOpenSavedBusinesses,
   onOpenSecurity,
   onOpenTerms,
   onRegisterBusiness,
-  currentRole = 'tourist',
   onRoleChange,
   onLogout
 }) {
   const [notificationsActive, setNotificationsActive] = useState(true);
 
+  const hasOwnedBusiness = ownedBusinesses.length > 0;
+  const hasPendingBusiness = pendingOwnedBusinesses.length > 0;
+  const latestRejected = rejectedOwnedBusinesses[0] || null;
+  const zoneLabel = user.zona || 'tu ciudad';
+
   return (
     <div className="w-full min-h-screen bg-[#0B0B0E] text-[#F5F5F7] p-5 pb-24 overflow-x-hidden select-none">
-      
-      {/* 1. SECCIÓN B2B (ARRIBA DE TODO - MÁXIMA VISIBILIDAD) */}
-      <div className="relative rounded-3xl p-5 mb-6 overflow-hidden bg-gradient-to-br from-[#241E10] via-[#1A1710] to-[#121217] border border-[#D4AF37]/50 shadow-[0_10px_25px_rgba(212,175,55,0.18)]">
-        {/* Glow dorado decorativo */}
-        <div className="absolute -top-10 -right-10 w-32 h-32 bg-[#D4AF37]/20 rounded-full blur-2xl pointer-events-none" />
+      {/* 1. SECCIÓN B2B / ESTADO REAL DEL COMERCIO DEL USUARIO */}
+      {hasOwnedBusiness ? (
+        <div className="relative rounded-3xl p-5 mb-6 overflow-hidden bg-gradient-to-br from-[#241E10] via-[#1A1710] to-[#121217] border border-[#D4AF37]/60 shadow-[0_10px_25px_rgba(212,175,55,0.2)]">
+          <div className="absolute -top-10 -right-10 w-32 h-32 bg-[#D4AF37]/20 rounded-full blur-2xl pointer-events-none" />
+          <div className="relative z-10 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-[10px] font-bold tracking-widest uppercase">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                <span>COMERCIO ACTIVO</span>
+              </div>
+              {hasPendingBusiness && (
+                <span className="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-300 text-[9px] font-bold">
+                  +{pendingOwnedBusinesses.length} en revisión
+                </span>
+              )}
+            </div>
 
-        <div className="relative z-10 space-y-2.5">
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#D4AF37]/20 border border-[#D4AF37]/40 text-[#F5D77F] text-[10px] font-bold tracking-widest uppercase">
-            <Store className="w-3 h-3 text-[#F5D77F]" />
-            <span>ACCESO COMERCIANTES</span>
+            <div>
+              <h2 className="font-serif text-lg font-bold text-white tracking-wide leading-snug">
+                {ownedBusinesses.length === 1
+                  ? ownedBusinesses[0].nombre
+                  : `${ownedBusinesses.length} comercios activos`}
+              </h2>
+              <p className="text-xs text-gray-300 mt-1 leading-relaxed">
+                Ingresá a tu Panel de Mostrador para escanear cupones QR, editar promociones y ver tus métricas en tiempo real.
+              </p>
+            </div>
+
+            <div className="space-y-2 pt-0.5">
+              <button
+                type="button"
+                onClick={() => onRoleChange && onRoleChange('merchant')}
+                className="w-full py-3 px-4 rounded-xl bg-gold-gradient text-[#0B0B0E] font-bold text-xs tracking-wider uppercase flex items-center justify-center gap-2 shadow-gold-glow hover:brightness-105 active:scale-[0.99] transition-all cursor-pointer"
+              >
+                <Store className="w-4 h-4 stroke-[2.3]" />
+                <span>Abrir Panel de Comercio</span>
+                <ArrowRight className="w-4 h-4 stroke-[2.5]" />
+              </button>
+
+              <button
+                type="button"
+                onClick={onRegisterBusiness}
+                className="w-full py-2 px-3 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-semibold text-[#E5C07B] flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Registrar otra sucursal o comercio</span>
+              </button>
+            </div>
           </div>
-
-          <div>
-            <h2 className="font-serif text-lg font-bold text-white tracking-wide leading-snug">
-              ¿Tenés un negocio en Carlos Paz?
-            </h2>
-            <p className="text-xs text-gray-300 mt-1 leading-relaxed">
-              Publicá tu local en <span className="text-[#F5D77F] font-semibold">I LOVE CARLOS PAZ</span> y atraé miles de turistas a tu mesa o mostrador.
-            </p>
-          </div>
-
-          <button
-            type="button"
-            onClick={onRegisterBusiness}
-            className="w-full mt-1 py-3 px-4 rounded-xl bg-gold-gradient text-[#0B0B0E] font-bold text-xs tracking-wider uppercase flex items-center justify-center gap-2 shadow-gold-glow hover:brightness-105 active:scale-[0.99] transition-all cursor-pointer"
-          >
-            <span>Registrar mi Comercio</span>
-            <ArrowRight className="w-4 h-4 stroke-[2.5]" />
-          </button>
         </div>
-      </div>
+      ) : hasPendingBusiness ? (
+        <div className="relative rounded-3xl p-5 mb-6 overflow-hidden bg-gradient-to-br from-[#231D10] via-[#171510] to-[#121217] border border-amber-400/50 shadow-[0_10px_25px_rgba(245,158,11,0.14)]">
+          <div className="relative z-10 space-y-3">
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-300 text-[10px] font-extrabold tracking-widest uppercase">
+              <Clock className="w-3 h-3" />
+              <span>SOLICITUD EN REVISIÓN</span>
+            </div>
+
+            <div>
+              <h2 className="font-serif text-lg font-bold text-white tracking-wide leading-snug">
+                Estamos revisando &quot;{pendingOwnedBusinesses[0].nombre}&quot;
+              </h2>
+              <p className="text-xs text-gray-300 mt-1 leading-relaxed">
+                Tu comercio ya fue recibido y está en la cola de moderación. Apenas sea aprobado, acá mismo se habilitará tu <strong className="text-[#F5D77F]">Panel de Comercio</strong>.
+              </p>
+            </div>
+
+            {pendingOwnedBusinesses.length > 1 && (
+              <p className="text-[11px] text-amber-300 font-medium">
+                Tenés {pendingOwnedBusinesses.length} solicitudes pendientes de revisión.
+              </p>
+            )}
+
+            <button
+              type="button"
+              onClick={onRegisterBusiness}
+              className="w-full py-2.5 px-3 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-semibold text-gray-200 hover:text-[#F5D77F] flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5 text-[#E5C07B]" />
+              <span>Registrar otro comercio diferente</span>
+            </button>
+          </div>
+        </div>
+      ) : latestRejected ? (
+        <div className="relative rounded-3xl p-5 mb-6 overflow-hidden bg-gradient-to-br from-[#221316] via-[#171215] to-[#121217] border border-rose-500/40 shadow-lg">
+          <div className="relative z-10 space-y-3">
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-rose-500/20 border border-rose-500/40 text-rose-300 text-[10px] font-extrabold tracking-widest uppercase">
+              <AlertCircle className="w-3 h-3" />
+              <span>SOLICITUD NO APROBADA</span>
+            </div>
+
+            <div>
+              <h2 className="font-serif text-base font-bold text-white leading-snug">
+                Tu solicitud para &quot;{latestRejected.nombre}&quot; fue observada
+              </h2>
+              <p className="text-xs text-rose-200/90 mt-1 leading-relaxed">
+                Motivo: <strong>{latestRejected.motivoRechazo || 'Revisá los datos o fotos enviadas'}</strong>. Podés corregir la información y volver a postularlo.
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={onRegisterBusiness}
+              className="w-full py-3 px-4 rounded-xl bg-gold-gradient text-[#0B0B0E] font-bold text-xs tracking-wider uppercase flex items-center justify-center gap-2 shadow-gold-glow hover:brightness-105 transition-all cursor-pointer"
+            >
+              <span>Enviar nueva solicitud</span>
+              <ArrowRight className="w-4 h-4 stroke-[2.5]" />
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="relative rounded-3xl p-5 mb-6 overflow-hidden bg-gradient-to-br from-[#241E10] via-[#1A1710] to-[#121217] border border-[#D4AF37]/50 shadow-[0_10px_25px_rgba(212,175,55,0.18)]">
+          {/* Glow dorado decorativo */}
+          <div className="absolute -top-10 -right-10 w-32 h-32 bg-[#D4AF37]/20 rounded-full blur-2xl pointer-events-none" />
+
+          <div className="relative z-10 space-y-2.5">
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#D4AF37]/20 border border-[#D4AF37]/40 text-[#F5D77F] text-[10px] font-bold tracking-widest uppercase">
+              <Store className="w-3 h-3 text-[#F5D77F]" />
+              <span>ACCESO COMERCIANTES</span>
+            </div>
+
+            <div>
+              <h2 className="font-serif text-lg font-bold text-white tracking-wide leading-snug">
+                ¿Tenés un negocio en {zoneLabel}?
+              </h2>
+              <p className="text-xs text-gray-300 mt-1 leading-relaxed">
+                Publicá tu local en <span className="text-[#F5D77F] font-semibold">LATITUD</span> y atraé miles de turistas a tu mesa o mostrador.
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={onRegisterBusiness}
+              className="w-full mt-1 py-3 px-4 rounded-xl bg-gold-gradient text-[#0B0B0E] font-bold text-xs tracking-wider uppercase flex items-center justify-center gap-2 shadow-gold-glow hover:brightness-105 active:scale-[0.99] transition-all cursor-pointer"
+            >
+              <span>Registrar mi Comercio</span>
+              <ArrowRight className="w-4 h-4 stroke-[2.5]" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* 2. CABECERA DE USUARIO */}
       <div className="bg-[#141418] border border-white/5 rounded-3xl p-5 mb-5 shadow-lg space-y-4">
@@ -112,7 +231,7 @@ export default function ProfileView({
 
         {/* 3. RESUMEN MÉTRICO */}
         <div className="grid grid-cols-3 gap-2 pt-2 border-t border-white/5">
-          <div 
+          <div
             onClick={onOpenSavedBusinesses}
             className="flex flex-col items-center justify-center py-2.5 px-1 rounded-2xl bg-white/[0.04] hover:bg-white/[0.08] transition-colors cursor-pointer"
           >
@@ -120,7 +239,9 @@ export default function ProfileView({
               <Heart className="w-4 h-4 fill-[#E5C07B]" />
               <span className="font-bold text-sm text-white">{savedCount}</span>
             </div>
-            <span className="text-[10px] text-gray-400 font-medium mt-0.5">Guardados</span>
+            <span className="text-[10px] text-gray-400 font-medium mt-0.5">
+              Guardados
+            </span>
           </div>
 
           <div className="flex flex-col items-center justify-center py-2.5 px-1 rounded-2xl bg-white/[0.04]">
@@ -128,15 +249,21 @@ export default function ProfileView({
               <CheckCircle2 className="w-4 h-4" />
               <span className="font-bold text-sm text-white">{redeemedCount}</span>
             </div>
-            <span className="text-[10px] text-gray-400 font-medium mt-0.5">Visitas</span>
+            <span className="text-[10px] text-gray-400 font-medium mt-0.5">
+              Visitas
+            </span>
           </div>
 
           <div className="flex flex-col items-center justify-center py-2.5 px-1 rounded-2xl bg-white/[0.04]">
             <div className="flex items-center justify-center gap-1 text-[#E5C07B] h-6">
               <MapPin className="w-3.5 h-3.5 shrink-0" />
-              <span className="font-bold text-[11px] text-white truncate max-w-[74px] tracking-tight">{user.zona}</span>
+              <span className="font-bold text-[11px] text-white truncate max-w-[74px] tracking-tight">
+                {user.zona}
+              </span>
             </div>
-            <span className="text-[10px] text-gray-400 font-medium mt-0.5">Ubicación</span>
+            <span className="text-[10px] text-gray-400 font-medium mt-0.5">
+              Ubicación
+            </span>
           </div>
         </div>
       </div>
@@ -252,50 +379,30 @@ export default function ProfileView({
           </button>
         </div>
 
-        {/* Grupo 3: Accesos Exclusivos por Rol Real (Verificado desde Supabase) */}
-        {(user?.rol === 'admin' || user?.rol === 'merchant' || hasOwnedBusiness) && (
+        {/* Grupo 3: Acceso Administrador (exclusivo si rol === 'admin') */}
+        {user?.rol === 'admin' && (
           <div className="bg-[#141418] border border-[#D4AF37]/40 rounded-3xl p-4 shadow-md space-y-2.5">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-[#F5D77F] uppercase tracking-wider flex items-center gap-1.5">
                 <UserCheck className="w-3.5 h-3.5" />
-                <span>
-                  {user?.rol === 'admin' ? 'Acceso Administrador' : 'Acceso Comerciante'}
-                </span>
+                <span>Acceso Administrador</span>
               </span>
               <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-[9px] font-bold text-emerald-400 uppercase">
                 Verificado
               </span>
             </div>
 
-            <div className="space-y-2">
-              {(user?.rol === 'merchant' || hasOwnedBusiness || user?.rol === 'admin') && (
-                <button
-                  type="button"
-                  onClick={() => onRoleChange && onRoleChange('merchant')}
-                  className="w-full py-3 px-4 rounded-2xl bg-[#1C1A14] border border-gold-border hover:border-[#D4AF37] text-xs font-bold text-[#F5D77F] flex items-center justify-between transition-all cursor-pointer"
-                >
-                  <span className="flex items-center gap-2">
-                    <Store className="w-4 h-4 text-[#E5C07B]" />
-                    <span>Abrir Panel de Mostrador (Comercio)</span>
-                  </span>
-                  <ChevronRight className="w-4 h-4 text-[#E5C07B]" />
-                </button>
-              )}
-
-              {user?.rol === 'admin' && (
-                <button
-                  type="button"
-                  onClick={() => onRoleChange && onRoleChange('admin')}
-                  className="w-full py-3 px-4 rounded-2xl bg-gold-gradient text-[#0B0B0E] text-xs font-extrabold uppercase tracking-wider flex items-center justify-between shadow-gold-glow/30 hover:brightness-105 transition-all cursor-pointer"
-                >
-                  <span className="flex items-center gap-2">
-                    <ShieldCheck className="w-4 h-4 stroke-[2.3]" />
-                    <span>Abrir Panel Administrador General</span>
-                  </span>
-                  <ChevronRight className="w-4 h-4 stroke-[2.5]" />
-                </button>
-              )}
-            </div>
+            <button
+              type="button"
+              onClick={() => onRoleChange && onRoleChange('admin')}
+              className="w-full py-3 px-4 rounded-2xl bg-gold-gradient text-[#0B0B0E] text-xs font-extrabold uppercase tracking-wider flex items-center justify-between shadow-gold-glow/30 hover:brightness-105 transition-all cursor-pointer"
+            >
+              <span className="flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 stroke-[2.3]" />
+                <span>Abrir Panel Administrador General</span>
+              </span>
+              <ChevronRight className="w-4 h-4 stroke-[2.5]" />
+            </button>
           </div>
         )}
 
@@ -311,7 +418,7 @@ export default function ProfileView({
 
         {/* Versión de la Aplicación */}
         <p className="text-center text-[10px] text-gray-400 pt-2 tracking-wide">
-          I LOVE CARLOS PAZ • PWA v1.0.0
+          LATITUD • PWA v1.0.0
         </p>
       </div>
     </div>

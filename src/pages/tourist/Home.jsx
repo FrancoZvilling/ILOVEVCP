@@ -147,18 +147,31 @@ export default function Home({ currentZone, userName = '', categories = categori
         <div className="relative rounded-3xl p-5 overflow-hidden bg-gradient-to-br from-[#1C1A14] via-[#141418] to-[#0E0E12] border border-gold-border shadow-gold-glow/20">
           <div className="absolute -top-12 -right-12 w-36 h-36 bg-[#D4AF37]/15 rounded-full blur-2xl pointer-events-none" />
           
-          <div className="relative z-10">
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#D4AF37]/15 border border-[#D4AF37]/30 text-[#F5D77F] text-[10px] font-bold tracking-widest uppercase mb-2">
-              <Sparkles className="w-3 h-3 text-[#F5D77F]" />
-              GUÍA OFICIAL & BENEFICIOS
+          <div className="relative z-10 flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#D4AF37]/15 border border-[#D4AF37]/30 text-[#F5D77F] text-[10px] font-bold tracking-widest uppercase mb-2">
+                <Sparkles className="w-3 h-3 text-[#F5D77F]" />
+                GUÍA OFICIAL & BENEFICIOS
+              </div>
+              
+              <h2 className="font-serif text-2xl font-bold tracking-[0.16em] text-transparent bg-clip-text bg-gradient-to-r from-[#FAF6EE] via-[#E5C07B] to-[#D4AF37] leading-tight">
+                LATITUD
+              </h2>
+              <p className="text-[11px] font-semibold text-[#E5C07B] tracking-widest uppercase mt-0.5">
+                {currentZone?.nombre || 'Carlos Paz'}
+              </p>
+              <p className="text-xs text-gray-300 mt-1.5 max-w-[235px]">
+                Tu pase exclusivo a descuentos gastronómicos, alojamiento y actividades.
+              </p>
             </div>
-            
-            <h2 className="font-serif text-2xl font-bold text-transparent bg-clip-text bg-gradient-to-r from-[#FAF6EE] via-[#E5C07B] to-[#D4AF37] leading-tight">
-              I LOVE {currentZone?.nombre?.toUpperCase() || 'CARLOS PAZ'}
-            </h2>
-            <p className="text-xs text-gray-300 mt-1.5 max-w-[280px]">
-              Tu pase exclusivo a descuentos gastronómicos, alojamiento y actividades.
-            </p>
+
+            <div className="w-16 h-16 rounded-2xl bg-black border border-[#D4AF37]/40 overflow-hidden shrink-0 shadow-[0_0_20px_rgba(212,175,55,0.22)]">
+              <img
+                src="/logo.webp"
+                alt="LATITUD"
+                className="w-full h-full object-contain p-1"
+              />
+            </div>
           </div>
         </div>
 

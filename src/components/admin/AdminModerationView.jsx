@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Inbox,
   CheckCircle2,
@@ -10,31 +10,45 @@ import {
   Tag,
   ExternalLink,
   Sparkles,
-  Eye,
   ChevronDown,
-  AlertCircle,
-  Store
+  AlertCircle
 } from 'lucide-react';
 import { categoriasMock } from '../../data/mocks/categorias';
 
 export default function AdminModerationView({
   pendingBusinesses = [],
+  categories = [],
   onApproveBusiness,
   onRejectBusiness
 }) {
-  // Configuración temporal por solicitud (asignación de rubro oficial, activación de localidad y estado premium)
+  const availableCategories =
+    categories && categories.length > 0 ? categories : categoriasMock;
+
+  // Configuración temporal por solicitud (asignación de rubro oficial, activación de localidad y estado destacado)
   const [moderationConfig, setModerationConfig] = useState({});
   const [expandedId, setExpandedId] = useState(pendingBusinesses[0]?.id || null);
   const [rejectingId, setRejectingId] = useState(null);
   const [rejectReason, setRejectReason] = useState('Datos o ubicación incompletos');
   const [feedbackMsg, setFeedbackMsg] = useState(null);
+  const [busyId, setBusyId] = useState(null);
+
+  useEffect(() => {
+    if (
+      expandedId &&
+      !pendingBusinesses.some((b) => b.id === expandedId)
+    ) {
+      setExpandedId(pendingBusinesses[0]?.id || null);
+    }
+  }, [pendingBusinesses, expandedId]);
 
   const getConfigFor = (biz) => {
     const existing = moderationConfig[biz.id];
     return {
       assignedCategoryId:
         existing?.assignedCategoryId ??
-        (biz.categoriaId && biz.categoriaId !== 'other' ? biz.categoriaId : 'experiencias'),
+        (biz.categoriaId && biz.categoriaId !== 'other'
+          ? biz.categoriaId
+          : availableCategories[0]?.id || 'experiencias'),
       activateNewLocality: existing?.activateNewLocality ?? true,
       markAsPremium: existing?.markAsPremium ?? false
     };
@@ -50,28 +64,53 @@ export default function AdminModerationView({
     }));
   };
 
-  const handleConfirmApprove = (biz) => {
-    const cfg = getConfigFor(biz);
-    if (onApproveBusiness) {
-      onApproveBusiness(biz, cfg);
-    }
-    setFeedbackMsg({
-      type: 'approved',
-      text: `¡"${biz.nombre}" fue aprobado y publicado en vivo en la guía!`
-    });
+  const showFeedback = (type, text) => {
+    setFeedbackMsg({ type, text });
     setTimeout(() => setFeedbackMsg(null), 4500);
   };
 
-  const handleConfirmReject = (biz) => {
-    if (onRejectBusiness) {
-      onRejectBusiness(biz.id, rejectReason);
+  const handleConfirmApprove = async (biz) => {
+    const cfg = getConfigFor(biz);
+    setBusyId(biz.id);
+    try {
+      const result = onApproveBusiness ? await onApproveBusiness(biz, cfg) : { ok: true };
+      if (result && result.ok === false) {
+        showFeedback('error', `No se pudo aprobar "${biz.nombre}": ${result.error || 'Error de conexión'}`);
+      } else {
+        showFeedback('approved', `¡"${biz.nombre}" fue aprobado y publicado en vivo en la guía!`);
+      }
+    } finally {
+      setBusyId(null);
     }
-    setRejectingId(null);
-    setFeedbackMsg({
-      type: 'rejected',
-      text: `La solicitud de "${biz.nombre}" fue rechazada (${rejectReason}).`
-    });
-    setTimeout(() => setFeedbackMsg(null), 4500);
+  };
+
+  const handleConfirmReject = async (biz) => {
+    setBusyId(biz.id);
+    try {
+      const result = onRejectBusiness
+        ? await onRejectBusiness(biz.id, rejectReason)
+        : { ok: true };
+      setRejectingId(null);
+      if (result && result.ok === false) {
+        showFeedback('error', `No se pudo rechazar "${biz.nombre}": ${result.error || 'Error de conexión'}`);
+      } else {
+        showFeedback('rejected', `La solicitud de "${biz.nombre}" fue rechazada (${rejectReason}).`);
+      }
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const getMapsVerificationUrl = (biz) => {
+    if (biz.mapsLink && /^https?:\/\//i.test(biz.mapsLink.trim())) {
+      return biz.mapsLink.trim();
+    }
+    const lat = Number(biz.coordenadas?.lat);
+    const lng = Number(biz.coordenadas?.lng);
+    if (!Number.isNaN(lat) && !Number.isNaN(lng)) {
+      return `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`;
+    }
+    return null;
   };
 
   return (
@@ -89,7 +128,7 @@ export default function AdminModerationView({
         </div>
       </div>
 
-      {/* Mensaje de confirmación tras Aprobar / Rechazar */}
+      {/* Mensaje de confirmación o error tras Aprobar / Rechazar */}
       {feedbackMsg && (
         <div
           className={`p-3.5 rounded-2xl border text-xs flex items-center gap-2.5 animate-fadeIn ${
@@ -98,7 +137,11 @@ export default function AdminModerationView({
               : 'bg-red-500/15 border-red-500/40 text-red-300'
           }`}
         >
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          {feedbackMsg.type === 'approved' ? (
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+          ) : (
+            <AlertCircle className="w-4 h-4 shrink-0" />
+          )}
           <span>{feedbackMsg.text}</span>
         </div>
       )}
@@ -113,7 +156,7 @@ export default function AdminModerationView({
             ¡Bandeja al día!
           </h3>
           <p className="text-xs text-gray-400 max-w-[260px] mx-auto leading-relaxed">
-            No hay comercios pendientes de revisión. Podés registrar uno nuevo desde <strong>Perfil &gt; Registrá tu comercio</strong> para probar el flujo en vivo.
+            No hay solicitudes de comercios pendientes de revisión. Cuando un local se postule desde la app aparecerá acá automáticamente.
           </p>
         </div>
       ) : (
@@ -121,7 +164,9 @@ export default function AdminModerationView({
           {pendingBusinesses.map((biz) => {
             const isExpanded = expandedId === biz.id;
             const isRejecting = rejectingId === biz.id;
+            const isBusy = busyId === biz.id;
             const cfg = getConfigFor(biz);
+            const mapsUrl = getMapsVerificationUrl(biz);
 
             return (
               <div
@@ -136,7 +181,10 @@ export default function AdminModerationView({
                   <div className="flex items-start gap-3 min-w-0">
                     <div className="relative w-14 h-14 rounded-2xl overflow-hidden shrink-0 border border-white/10 bg-[#0B0B0E]">
                       <img
-                        src={biz.fotos?.[0] || 'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?auto=format&fit=crop&w=400&q=80'}
+                        src={
+                          biz.fotos?.[0] ||
+                          'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?auto=format&fit=crop&w=400&q=80'
+                        }
                         alt={biz.nombre}
                         className="w-full h-full object-cover"
                       />
@@ -182,7 +230,11 @@ export default function AdminModerationView({
                           </span>
                         ) : (
                           <span className="px-2 py-0.5 rounded-lg bg-white/5 border border-white/10 text-gray-300 text-[9px] font-medium">
-                            🏷️ {biz.categoriaNombre || 'Gastronomía'}
+                            🏷️{' '}
+                            {availableCategories.find((c) => c.id === biz.categoriaId)
+                              ?.nombre ||
+                              biz.categoriaNombre ||
+                              'Gastronomía'}
                           </span>
                         )}
                       </div>
@@ -208,7 +260,8 @@ export default function AdminModerationView({
                     {biz.fotos && biz.fotos.length > 0 && (
                       <div className="space-y-1.5">
                         <span className="text-[10px] uppercase tracking-wider text-gray-400 font-bold block">
-                          Galería enviada ({biz.fotos.length} imágenes .webp)
+                          Galería enviada ({biz.fotos.length}{' '}
+                          {biz.fotos.length === 1 ? 'imagen' : 'imágenes'})
                         </span>
                         <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-none">
                           {biz.fotos.map((img, i) => (
@@ -229,20 +282,22 @@ export default function AdminModerationView({
                         <div className="flex items-start gap-2 text-gray-300">
                           <MapPin className="w-3.5 h-3.5 text-[#E5C07B] shrink-0 mt-0.5" />
                           <div>
-                            <span className="font-semibold text-white block">{biz.direccion}</span>
+                            <span className="font-semibold text-white block">
+                              {biz.direccion}
+                            </span>
                             <span className="text-[10px] text-gray-400 font-mono">
                               Coords: {biz.coordenadas?.lat}, {biz.coordenadas?.lng}
                             </span>
                           </div>
                         </div>
-                        {biz.mapsLink && (
+                        {mapsUrl && (
                           <a
-                            href={biz.mapsLink}
+                            href={mapsUrl}
                             target="_blank"
                             rel="noreferrer"
                             className="px-2 py-1 rounded-lg bg-[#D4AF37]/15 border border-[#D4AF37]/40 text-[#F5D77F] text-[10px] font-bold flex items-center gap-1 shrink-0 hover:bg-[#D4AF37]/25"
                           >
-                            <span>Maps</span>
+                            <span>Ver Maps</span>
                             <ExternalLink className="w-2.5 h-2.5" />
                           </a>
                         )}
@@ -255,17 +310,17 @@ export default function AdminModerationView({
 
                       <div className="flex items-center gap-2 text-gray-300">
                         <Phone className="w-3.5 h-3.5 text-[#E5C07B] shrink-0" />
-                        <span>{biz.whatsapp}</span>
+                        <span>{biz.whatsapp || 'Sin WhatsApp informado'}</span>
                       </div>
 
                       {biz.descripcion && (
                         <p className="text-[11px] text-gray-400 pt-1 border-t border-white/5 leading-relaxed">
-                          "{biz.descripcion}"
+                          &quot;{biz.descripcion}&quot;
                         </p>
                       )}
                     </div>
 
-                    {/* Resolución 1: Si sugirió una Nueva Localidad (ej. Mar del Plata) */}
+                    {/* Resolución 1: Si sugirió una Nueva Localidad */}
                     {biz.isNewLocalitySuggested && biz.suggestedLocalityData && (
                       <div className="p-3.5 rounded-2xl bg-[#1C1A14] border border-[#D4AF37]/50 space-y-2">
                         <div className="flex items-center justify-between">
@@ -274,21 +329,32 @@ export default function AdminModerationView({
                             <span>Nueva Localidad Detectada</span>
                           </span>
                           <span className="text-[9px] px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold">
-                            Maps Sync OK
+                            GPS OK
                           </span>
                         </div>
                         <p className="text-[11px] text-gray-300 leading-snug">
-                          El comercio solicita abrir la zona <strong>{biz.suggestedLocalityData.nombre} ({biz.suggestedLocalityData.provincia})</strong>.
+                          El comercio solicita abrir la zona{' '}
+                          <strong>
+                            {biz.suggestedLocalityData.nombre} (
+                            {biz.suggestedLocalityData.provincia})
+                          </strong>
+                          .
                         </p>
                         <label className="flex items-center gap-2 pt-1 cursor-pointer">
                           <input
                             type="checkbox"
                             checked={cfg.activateNewLocality}
-                            onChange={(e) => updateConfigFor(biz.id, 'activateNewLocality', e.target.checked)}
+                            onChange={(e) =>
+                              updateConfigFor(
+                                biz.id,
+                                'activateNewLocality',
+                                e.target.checked
+                              )
+                            }
                             className="accent-[#D4AF37] w-4 h-4 rounded cursor-pointer"
                           />
                           <span className="text-xs font-semibold text-white">
-                            Activar "{biz.suggestedLocalityData.nombre}" en el selector de zonas de la app
+                            Activar &quot;{biz.suggestedLocalityData.nombre}&quot; en el selector de zonas de la app
                           </span>
                         </label>
                       </div>
@@ -304,16 +370,31 @@ export default function AdminModerationView({
                           </span>
                         </div>
                         <p className="text-[11px] text-gray-300">
-                          El local sugirió: <strong className="text-white">"{biz.categoriaNombre}"</strong>. Seleccioná en qué categoría oficial publicarlo:
+                          El local sugirió:{' '}
+                          <strong className="text-white">
+                            &quot;{biz.categoriaNombre}&quot;
+                          </strong>
+                          . Seleccioná en qué categoría oficial publicarlo:
                         </p>
                         <select
                           value={cfg.assignedCategoryId}
-                          onChange={(e) => updateConfigFor(biz.id, 'assignedCategoryId', e.target.value)}
+                          onChange={(e) =>
+                            updateConfigFor(
+                              biz.id,
+                              'assignedCategoryId',
+                              e.target.value
+                            )
+                          }
                           className="w-full bg-[#0B0B0E] border border-[#D4AF37]/50 rounded-xl px-3 py-2 text-xs text-white focus:outline-none cursor-pointer"
                         >
-                          {categoriasMock.map((cat) => (
-                            <option key={cat.id} value={cat.id} className="bg-[#141418]">
-                              {cat.nombre} ({cat.beneficioMax})
+                          {availableCategories.map((cat) => (
+                            <option
+                              key={cat.id}
+                              value={cat.id}
+                              className="bg-[#141418]"
+                            >
+                              {cat.nombre}
+                              {cat.beneficioMax ? ` (${cat.beneficioMax})` : ''}
                             </option>
                           ))}
                         </select>
@@ -336,7 +417,9 @@ export default function AdminModerationView({
                       <input
                         type="checkbox"
                         checked={cfg.markAsPremium}
-                        onChange={(e) => updateConfigFor(biz.id, 'markAsPremium', e.target.checked)}
+                        onChange={(e) =>
+                          updateConfigFor(biz.id, 'markAsPremium', e.target.checked)
+                        }
                         className="accent-[#D4AF37] w-4 h-4 rounded cursor-pointer"
                       />
                     </label>
@@ -345,21 +428,28 @@ export default function AdminModerationView({
                     {isRejecting ? (
                       <div className="p-3.5 rounded-2xl bg-red-500/10 border border-red-500/30 space-y-3 animate-fadeIn">
                         <label className="text-[11px] font-bold text-red-300 block">
-                          Seleccioná el motivo de rechazo:
+                          Seleccioná el motivo de rechazo (se guarda en base de datos):
                         </label>
                         <select
                           value={rejectReason}
                           onChange={(e) => setRejectReason(e.target.value)}
                           className="w-full bg-[#0B0B0E] border border-red-500/40 rounded-xl px-3 py-2 text-xs text-white focus:outline-none"
                         >
-                          <option value="Datos o ubicación incompletos">Datos o ubicación incompletos</option>
-                          <option value="Imágenes de baja calidad">Imágenes de baja calidad</option>
+                          <option value="Datos o ubicación incompletos">
+                            Datos o ubicación incompletos
+                          </option>
+                          <option value="Imágenes de baja calidad">
+                            Imágenes de baja calidad
+                          </option>
                           <option value="Comercio duplicado">Comercio duplicado</option>
-                          <option value="Rubro no admitido en la guía">Rubro no admitido en la guía</option>
+                          <option value="Rubro no admitido en la guía">
+                            Rubro no admitido en la guía
+                          </option>
                         </select>
                         <div className="grid grid-cols-2 gap-2">
                           <button
                             type="button"
+                            disabled={isBusy}
                             onClick={() => setRejectingId(null)}
                             className="py-2 rounded-xl bg-white/5 text-xs font-semibold text-gray-300 hover:text-white cursor-pointer"
                           >
@@ -367,10 +457,11 @@ export default function AdminModerationView({
                           </button>
                           <button
                             type="button"
+                            disabled={isBusy}
                             onClick={() => handleConfirmReject(biz)}
-                            className="py-2 rounded-xl bg-red-500 text-black font-bold text-xs cursor-pointer hover:bg-red-400"
+                            className="py-2 rounded-xl bg-red-500 text-black font-bold text-xs cursor-pointer hover:bg-red-400 disabled:opacity-60"
                           >
-                            Confirmar Rechazo
+                            {isBusy ? 'Guardando...' : 'Confirmar Rechazo'}
                           </button>
                         </div>
                       </div>
@@ -378,19 +469,21 @@ export default function AdminModerationView({
                       <div className="grid grid-cols-3 gap-2.5 pt-1">
                         <button
                           type="button"
+                          disabled={isBusy}
                           onClick={() => setRejectingId(biz.id)}
-                          className="col-span-1 py-3 rounded-2xl bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 text-red-400 font-bold text-xs flex items-center justify-center gap-1 cursor-pointer transition-all"
+                          className="col-span-1 py-3 rounded-2xl bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 text-red-400 font-bold text-xs flex items-center justify-center gap-1 cursor-pointer transition-all disabled:opacity-60"
                         >
                           <X className="w-4 h-4" />
                           <span>Rechazar</span>
                         </button>
                         <button
                           type="button"
+                          disabled={isBusy}
                           onClick={() => handleConfirmApprove(biz)}
-                          className="col-span-2 py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-[#0B0B0E] font-extrabold text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 shadow-lg cursor-pointer transition-all"
+                          className="col-span-2 py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-[#0B0B0E] font-extrabold text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 shadow-lg cursor-pointer transition-all disabled:opacity-60"
                         >
                           <CheckCircle2 className="w-4 h-4 stroke-[2.5]" />
-                          <span>Aprobar y Publicar</span>
+                          <span>{isBusy ? 'Publicando...' : 'Aprobar y Publicar'}</span>
                         </button>
                       </div>
                     )}

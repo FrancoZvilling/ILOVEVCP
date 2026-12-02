@@ -185,36 +185,24 @@ export default function AuthLogin({
 
       <div className="relative z-10 pt-4 flex-1 flex flex-col justify-between">
         <div>
-          {/* 2. Emblema Art Déco / Corona Geométrica Dorada */}
+          {/* 2. Logo Oficial LATITUD */}
           <div className="flex justify-center mb-3">
-            <svg
-              viewBox="0 0 100 60"
-              className="w-20 h-12 text-[#D4AF37]"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.3"
-            >
-              <polygon points="50,5 60,20 50,35 40,20" stroke="#F5D77F" strokeWidth="1.5" />
-              <polygon points="50,15 70,30 50,45 30,30" strokeOpacity="0.8" />
-              <polygon points="50,25 80,40 50,55 20,40" strokeOpacity="0.5" />
-              <line x1="50" y1="5" x2="85" y2="25" stroke="#F5D77F" strokeWidth="1.2" />
-              <line x1="50" y1="5" x2="15" y2="25" stroke="#F5D77F" strokeWidth="1.2" />
-              <line x1="50" y1="12" x2="92" y2="30" strokeOpacity="0.6" />
-              <line x1="50" y1="12" x2="8" y2="30" strokeOpacity="0.6" />
-              <circle cx="50" cy="5" r="2" fill="#F5D77F" />
-            </svg>
+            <div className="w-20 h-20 rounded-2xl bg-black border border-[#D4AF37]/40 overflow-hidden flex items-center justify-center shadow-[0_0_28px_rgba(212,175,55,0.28)]">
+              <img
+                src="/logo.webp"
+                alt="LATITUD"
+                className="w-full h-full object-contain p-1"
+              />
+            </div>
           </div>
 
           {/* 3. Header de Marca */}
           <div className="text-center mb-5">
-            <h1 className="font-serif text-3xl font-bold tracking-wider text-transparent bg-clip-text bg-gradient-to-b from-[#FAF6EE] via-[#E5C07B] to-[#D4AF37] leading-none">
-              I LOVE
+            <h1 className="font-serif text-3xl sm:text-4xl font-bold tracking-[0.22em] text-transparent bg-clip-text bg-gradient-to-b from-[#FAF6EE] via-[#E5C07B] to-[#D4AF37] leading-tight">
+              LATITUD
             </h1>
-            <h2 className="font-serif text-2xl font-bold tracking-[0.2em] text-transparent bg-clip-text bg-gradient-to-b from-[#FAF6EE] via-[#E5C07B] to-[#C9A66B] mt-1">
-              CARLOS PAZ
-            </h2>
             <p className="text-[11px] text-[#C9A66B]/90 mt-2 font-medium tracking-wide">
-              Bienvenido a Carlos Paz • Sierra de Córdoba ✨
+              Tu guía turística oficial & beneficios ✨
             </p>
           </div>
 

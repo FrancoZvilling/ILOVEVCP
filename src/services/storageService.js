@@ -48,10 +48,7 @@ export async function uploadOptimizedWebpImage(
   const userId = sessionData?.session?.user?.id;
 
   if (!userId) {
-    return {
-      ...optimized,
-      persistedInCloud: false
-    };
+    throw new Error('Debés iniciar sesión para subir imágenes a la nube.');
   }
 
   const safeName = sanitizeFileName(rawFile.name);
@@ -67,12 +64,10 @@ export async function uploadOptimizedWebpImage(
     });
 
   if (uploadError) {
-    // Fallback seguro a la URL optimizada en memoria si el bucket aún no fue creado
-    console.warn('[Storage] No se pudo subir al bucket, usando preview local:', uploadError.message);
-    return {
-      ...optimized,
-      persistedInCloud: false
-    };
+    console.error('[Storage] Error al subir imagen al bucket:', bucketName, uploadError.message);
+    throw new Error(
+      `No se pudo subir la imagen a Supabase Storage (${uploadError.message}). Verificá el bucket "${bucketName}".`
+    );
   }
 
   const { data: publicUrlData } = supabase.storage

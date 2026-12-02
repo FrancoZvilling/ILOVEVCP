@@ -136,7 +136,7 @@ export default function AdminMetricsView({
     : null;
 
   const handleCopyCommercialReport = (biz) => {
-    const reportText = `📊 Reporte I LOVE CARLOS PAZ - ${biz.nombre} (${periodLabels[period]}):\n• Cupones QR Canjeados: ${biz.totalCanjesStore} (Histórico total: ${biz.allTimeCanjesStore})\n• Vistas de Ficha: ${biz.vistas}\n• Derivaciones a Maps: ${biz.comoLlegar}\n• Consultas WhatsApp: ${biz.whatsapp}\n• Turistas que lo guardaron en Favoritos: ${biz.guardados}`;
+    const reportText = `📊 Reporte LATITUD - ${biz.nombre} (${periodLabels[period]}):\n• Cupones QR Canjeados: ${biz.totalCanjesStore} (Histórico total: ${biz.allTimeCanjesStore})\n• Vistas de Ficha: ${biz.vistas}\n• Derivaciones a Maps: ${biz.comoLlegar}\n• Consultas WhatsApp: ${biz.whatsapp}\n• Turistas que lo guardaron en Favoritos: ${biz.guardados}`;
     navigator.clipboard?.writeText(reportText);
     setCopiedReport(true);
     setTimeout(() => setCopiedReport(false), 2500);

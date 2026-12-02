@@ -48,6 +48,7 @@ function mapBusinessRow(row, mainPromo = null) {
     descripcion: row.descripcion || '',
     esPremium: Boolean(row.es_destacado), // "★ Comercio Destacado"
     estado: row.estado || 'aprobado',
+    motivoRechazo: row.motivo_rechazo || '',
     rating: Number(row.rating_promedio ?? 5.0),
     reviewsCount: Number(row.total_resenas ?? 0),
     vistasPerfil: Number(row.vistas_perfil ?? 0),
@@ -252,6 +253,7 @@ export async function fetchAllDatabaseState() {
 
     const approvedOrPausedBiz = [];
     const pendingBiz = [];
+    const rejectedOwnedBiz = [];
 
     bizRows.forEach((bRow) => {
       const mainPromo =
@@ -259,7 +261,11 @@ export async function fetchAllDatabaseState() {
       const mapped = mapBusinessRow(bRow, mainPromo);
       if (bRow.estado === 'pendiente') {
         pendingBiz.push(mapped);
-      } else if (bRow.estado !== 'rechazado') {
+      } else if (bRow.estado === 'rechazado') {
+        if (userId && bRow.owner_id === userId) {
+          rejectedOwnedBiz.push(mapped);
+        }
+      } else {
         approvedOrPausedBiz.push(mapped);
       }
     });
@@ -281,6 +287,7 @@ export async function fetchAllDatabaseState() {
       categories: (catRes.data || []).map(mapCategoryRow),
       businesses: approvedOrPausedBiz,
       pendingBusinesses: pendingBiz,
+      rejectedOwnedBusinesses: rejectedOwnedBiz,
       coupons: mappedCoupons,
       events: (evtRes.data || []).map(mapEventRow),
       reviews: (revRes.data || []).map(mapReviewRow),
@@ -340,15 +347,26 @@ export async function createReviewInDb(businessId, reviewObj) {
    ============================================================================ */
 
 export async function registerPendingBusinessInDb(newBiz) {
-  if (!isSupabaseConfigured || !supabase) return;
+  if (!isSupabaseConfigured || !supabase) return { ok: true, error: null };
   const { data: sessionData } = await supabase.auth.getSession();
   const userId = sessionData?.session?.user?.id || null;
 
-  await supabase.from('comercios').insert({
+  if (!userId) {
+    return {
+      ok: false,
+      error: 'Debés iniciar sesión para enviar la solicitud de tu comercio.'
+    };
+  }
+
+  const { error } = await supabase.from('comercios').insert({
     id: newBiz.id,
     owner_id: userId,
-    localidad_id: newBiz.isNewLocalitySuggested ? 'carlos-paz' : newBiz.localidadId,
-    categoria_id: newBiz.isNewCategorySuggested ? 'experiencias' : newBiz.categoriaId,
+    localidad_id: newBiz.isNewLocalitySuggested
+      ? newBiz.fallbackLocalityId || 'carlos-paz'
+      : newBiz.localidadId,
+    categoria_id: newBiz.isNewCategorySuggested
+      ? newBiz.fallbackCategoryId || 'experiencias'
+      : newBiz.categoriaId,
     nombre: newBiz.nombre,
     eslogan: newBiz.eslogan,
     descripcion: newBiz.descripcion || '',
@@ -370,6 +388,13 @@ export async function registerPendingBusinessInDb(newBiz) {
       ? newBiz.categoriaNombre
       : null
   });
+
+  if (error) {
+    console.error('[DB registerPendingBusinessInDb]', error.message);
+    return { ok: false, error: error.message };
+  }
+
+  return { ok: true, error: null };
 }
 
 export async function redeemCouponViaRpc(
@@ -397,13 +422,13 @@ export async function redeemCouponViaRpc(
 }
 
 export async function createPromotionInDb(newCoupon) {
-  if (!isSupabaseConfigured || !supabase) return;
+  if (!isSupabaseConfigured || !supabase) return { ok: true, error: null };
 
-  await supabase.from('promociones').insert({
+  const { error } = await supabase.from('promociones').insert({
     id: newCoupon.id,
     comercio_id: newCoupon.comercioId,
     localidad_id: newCoupon.localidadId || 'carlos-paz',
-    categoria_label: newCoupon.categoria || 'Gastronomía',
+    categoria_label: newCoupon.categoria || 'Comercio',
     titulo: newCoupon.titulo,
     descuento: newCoupon.descuento,
     codigo: newCoupon.codigo,
@@ -414,42 +439,105 @@ export async function createPromotionInDb(newCoupon) {
     activa: true,
     veces_usado: 0
   });
+
+  if (error) {
+    console.error('[DB createPromotionInDb]', error.message);
+    return { ok: false, error: error.message };
+  }
+  return { ok: true, error: null };
+}
+
+export async function updatePromotionInDb(couponId, updatedFields) {
+  if (!isSupabaseConfigured || !supabase) return { ok: true, error: null };
+
+  const sqlPayload = {};
+  if (updatedFields.titulo !== undefined) sqlPayload.titulo = updatedFields.titulo;
+  if (updatedFields.descuento !== undefined) sqlPayload.descuento = updatedFields.descuento;
+  if (updatedFields.validez !== undefined) sqlPayload.validez = updatedFields.validez;
+  if (updatedFields.condiciones !== undefined) sqlPayload.condiciones = updatedFields.condiciones;
+  if (updatedFields.imagen !== undefined) sqlPayload.imagen_webp = updatedFields.imagen;
+
+  if (Object.keys(sqlPayload).length > 0) {
+    const { error } = await supabase
+      .from('promociones')
+      .update(sqlPayload)
+      .eq('id', couponId);
+    if (error) {
+      console.error('[DB updatePromotionInDb]', error.message);
+      return { ok: false, error: error.message };
+    }
+  }
+  return { ok: true, error: null };
+}
+
+export async function deletePromotionInDb(couponId) {
+  if (!isSupabaseConfigured || !supabase) return { ok: true, error: null };
+  const { error } = await supabase
+    .from('promociones')
+    .delete()
+    .eq('id', couponId);
+  if (error) {
+    console.error('[DB deletePromotionInDb]', error.message);
+    return { ok: false, error: error.message };
+  }
+  return { ok: true, error: null };
 }
 
 export async function togglePromotionActiveInDb(couponId, nextActive) {
-  if (!isSupabaseConfigured || !supabase) return;
-  await supabase
+  if (!isSupabaseConfigured || !supabase) return { ok: true, error: null };
+  const { error } = await supabase
     .from('promociones')
     .update({ activa: nextActive })
     .eq('id', couponId);
+  if (error) {
+    console.error('[DB togglePromotionActiveInDb]', error.message);
+    return { ok: false, error: error.message };
+  }
+  return { ok: true, error: null };
 }
 
 export async function updateBusinessFieldsInDb(businessId, updatedFields) {
-  if (!isSupabaseConfigured || !supabase) return;
+  if (!isSupabaseConfigured || !supabase) return { ok: true, error: null };
 
   const sqlPayload = {};
   if (updatedFields.nombre !== undefined) sqlPayload.nombre = updatedFields.nombre;
   if (updatedFields.eslogan !== undefined) sqlPayload.eslogan = updatedFields.eslogan;
+  if (updatedFields.descripcion !== undefined) sqlPayload.descripcion = updatedFields.descripcion;
   if (updatedFields.direccion !== undefined) sqlPayload.direccion = updatedFields.direccion;
   if (updatedFields.horario !== undefined) sqlPayload.horario = updatedFields.horario;
   if (updatedFields.whatsapp !== undefined) sqlPayload.whatsapp_publico = updatedFields.whatsapp;
   if (updatedFields.localidadId !== undefined) sqlPayload.localidad_id = updatedFields.localidadId;
   if (updatedFields.categoriaId !== undefined) sqlPayload.categoria_id = updatedFields.categoriaId;
+  if (Array.isArray(updatedFields.fotos)) sqlPayload.fotos_webp = updatedFields.fotos;
 
   if (Object.keys(sqlPayload).length > 0) {
-    await supabase.from('comercios').update(sqlPayload).eq('id', businessId);
+    const { error } = await supabase
+      .from('comercios')
+      .update(sqlPayload)
+      .eq('id', businessId);
+    if (error) {
+      console.error('[DB updateBusinessFieldsInDb]', error.message);
+      return { ok: false, error: error.message };
+    }
   }
+  return { ok: true, error: null };
 }
 
 /* ============================================================================
    PASO 6.4: OPERACIONES DEL ADMINISTRADOR GENERAL EN SUPABASE
    ============================================================================ */
 
-export async function approvePendingBusinessInDb(pendingBiz, finalLocalidadId, finalCategoriaId, markAsFeatured, newLocalityToInsert = null) {
-  if (!isSupabaseConfigured || !supabase) return;
+export async function approvePendingBusinessInDb(
+  pendingBiz,
+  finalLocalidadId,
+  finalCategoriaId,
+  markAsFeatured,
+  newLocalityToInsert = null
+) {
+  if (!isSupabaseConfigured || !supabase) return { ok: true, error: null };
 
   if (newLocalityToInsert) {
-    await supabase.from('localidades').upsert({
+    const { error: locErr } = await supabase.from('localidades').upsert({
       id: newLocalityToInsert.id,
       nombre: newLocalityToInsert.nombre,
       subtitulo: newLocalityToInsert.subtitulo,
@@ -460,35 +548,75 @@ export async function approvePendingBusinessInDb(pendingBiz, finalLocalidadId, f
       radio_km: newLocalityToInsert.radioKm,
       activa: true
     });
+    if (locErr) {
+      console.error('[DB approvePendingBusinessInDb/localidades]', locErr.message);
+      return { ok: false, error: locErr.message };
+    }
   }
 
-  await supabase
+  const { error: bizErr } = await supabase
     .from('comercios')
     .update({
       localidad_id: finalLocalidadId,
       categoria_id: finalCategoriaId,
       es_destacado: Boolean(markAsFeatured),
-      estado: 'aprobado'
+      estado: 'aprobado',
+      propuesta_nueva_localidad: null,
+      propuesta_nuevo_rubro: null,
+      motivo_rechazo: null
     })
     .eq('id', pendingBiz.id);
+
+  if (bizErr) {
+    console.error('[DB approvePendingBusinessInDb/comercios]', bizErr.message);
+    return { ok: false, error: bizErr.message };
+  }
 
   // Si el comercio aprobado pertenece a un usuario con rol 'tourist',
   // el Admin lo promueve automáticamente a rol 'merchant' para habilitar su Panel de Mostrador.
   if (pendingBiz.ownerId) {
-    await supabase
+    const { error: profErr } = await supabase
       .from('profiles')
       .update({ rol: 'merchant' })
       .eq('id', pendingBiz.ownerId)
       .eq('rol', 'tourist');
+    if (profErr) {
+      console.warn('[DB approvePendingBusinessInDb/profiles]', profErr.message);
+    }
   }
+
+  return { ok: true, error: null };
 }
 
-export async function rejectPendingBusinessInDb(pendingId) {
-  if (!isSupabaseConfigured || !supabase) return;
-  await supabase
+export async function rejectPendingBusinessInDb(pendingId, reason = '') {
+  if (!isSupabaseConfigured || !supabase) return { ok: true, error: null };
+  const { error } = await supabase
     .from('comercios')
-    .update({ estado: 'rechazado' })
+    .update({
+      estado: 'rechazado',
+      motivo_rechazo: reason ? String(reason).trim() : null
+    })
     .eq('id', pendingId);
+
+  if (error) {
+    console.error('[DB rejectPendingBusinessInDb]', error.message);
+    return { ok: false, error: error.message };
+  }
+  return { ok: true, error: null };
+}
+
+export async function deleteBusinessInDb(businessId) {
+  if (!isSupabaseConfigured || !supabase) return { ok: true, error: null };
+  const { error } = await supabase
+    .from('comercios')
+    .delete()
+    .eq('id', businessId);
+
+  if (error) {
+    console.error('[DB deleteBusinessInDb]', error.message);
+    return { ok: false, error: error.message };
+  }
+  return { ok: true, error: null };
 }
 
 export async function toggleFeaturedBusinessInDb(businessId, nextFeatured) {
@@ -508,8 +636,8 @@ export async function togglePauseBusinessInDb(businessId, nextEstado) {
 }
 
 export async function createLocalityInDb(newLoc) {
-  if (!isSupabaseConfigured || !supabase) return;
-  await supabase.from('localidades').upsert({
+  if (!isSupabaseConfigured || !supabase) return { ok: true, error: null };
+  const { error } = await supabase.from('localidades').upsert({
     id: newLoc.id,
     nombre: newLoc.nombre,
     subtitulo: newLoc.subtitulo,
@@ -520,10 +648,15 @@ export async function createLocalityInDb(newLoc) {
     radio_km: Number(newLoc.radioKm ?? 15),
     activa: Boolean(newLoc.activa)
   });
+  if (error) {
+    console.error('[DB createLocalityInDb]', error.message);
+    return { ok: false, error: error.message };
+  }
+  return { ok: true, error: null };
 }
 
 export async function updateLocalityInDb(locId, updatedFields) {
-  if (!isSupabaseConfigured || !supabase) return;
+  if (!isSupabaseConfigured || !supabase) return { ok: true, error: null };
   const sqlPayload = {};
   if (updatedFields.nombre !== undefined) sqlPayload.nombre = updatedFields.nombre;
   if (updatedFields.subtitulo !== undefined) sqlPayload.subtitulo = updatedFields.subtitulo;
@@ -533,18 +666,47 @@ export async function updateLocalityInDb(locId, updatedFields) {
   if (updatedFields.lngCentro !== undefined) sqlPayload.lng_centro = Number(updatedFields.lngCentro);
 
   if (Object.keys(sqlPayload).length > 0) {
-    await supabase.from('localidades').update(sqlPayload).eq('id', locId);
+    const { error } = await supabase
+      .from('localidades')
+      .update(sqlPayload)
+      .eq('id', locId);
+    if (error) {
+      console.error('[DB updateLocalityInDb]', error.message);
+      return { ok: false, error: error.message };
+    }
   }
+  return { ok: true, error: null };
 }
 
 export async function toggleLocalityActiveInDb(locId, nextActiva) {
-  if (!isSupabaseConfigured || !supabase) return;
-  await supabase.from('localidades').update({ activa: nextActiva }).eq('id', locId);
+  if (!isSupabaseConfigured || !supabase) return { ok: true, error: null };
+  const { error } = await supabase
+    .from('localidades')
+    .update({ activa: nextActiva })
+    .eq('id', locId);
+  if (error) {
+    console.error('[DB toggleLocalityActiveInDb]', error.message);
+    return { ok: false, error: error.message };
+  }
+  return { ok: true, error: null };
+}
+
+export async function deleteLocalityInDb(locId) {
+  if (!isSupabaseConfigured || !supabase) return { ok: true, error: null };
+  const { error } = await supabase
+    .from('localidades')
+    .delete()
+    .eq('id', locId);
+  if (error) {
+    console.error('[DB deleteLocalityInDb]', error.message);
+    return { ok: false, error: error.message };
+  }
+  return { ok: true, error: null };
 }
 
 export async function createEventInDb(newEvt) {
-  if (!isSupabaseConfigured || !supabase) return;
-  await supabase.from('eventos_municipales').insert({
+  if (!isSupabaseConfigured || !supabase) return { ok: true, error: null };
+  const { error } = await supabase.from('eventos_municipales').insert({
     id: newEvt.id,
     localidad_id: newEvt.localidadId || 'carlos-paz',
     titulo: newEvt.titulo,
@@ -552,8 +714,8 @@ export async function createEventInDb(newEvt) {
     categoria: newEvt.categoria || 'musica',
     categoria_label: newEvt.categoriaLabel || 'Música & Festivales',
     fecha_texto: newEvt.fecha,
-    dia_corto: newEvt.fechaCorta?.dia || '15',
-    mes_corto: newEvt.fechaCorta?.mes || 'NOV',
+    dia_corto: newEvt.fechaCorta?.dia || '01',
+    mes_corto: newEvt.fechaCorta?.mes || 'ENE',
     hora: newEvt.hora,
     lugar: newEvt.lugar,
     direccion: newEvt.direccion || '',
@@ -568,27 +730,85 @@ export async function createEventInDb(newEvt) {
     tags: Array.isArray(newEvt.tags) ? newEvt.tags : [],
     activo: true
   });
+  if (error) {
+    console.error('[DB createEventInDb]', error.message);
+    return { ok: false, error: error.message };
+  }
+  return { ok: true, error: null };
+}
+
+export async function updateEventInDb(evtId, updatedEvt) {
+  if (!isSupabaseConfigured || !supabase) return { ok: true, error: null };
+  const { error } = await supabase
+    .from('eventos_municipales')
+    .update({
+      localidad_id: updatedEvt.localidadId || 'carlos-paz',
+      titulo: updatedEvt.titulo,
+      subtitulo: updatedEvt.subtitulo || '',
+      categoria: updatedEvt.categoria || 'musica',
+      categoria_label: updatedEvt.categoriaLabel || 'Música & Festivales',
+      fecha_texto: updatedEvt.fecha,
+      dia_corto: updatedEvt.fechaCorta?.dia || '01',
+      mes_corto: updatedEvt.fechaCorta?.mes || 'ENE',
+      hora: updatedEvt.hora,
+      lugar: updatedEvt.lugar,
+      direccion: updatedEvt.direccion || '',
+      lat: Number(updatedEvt.coordenadas?.lat ?? -31.4215),
+      lng: Number(updatedEvt.coordenadas?.lng ?? -64.4985),
+      es_destacado: Boolean(updatedEvt.esDestacado),
+      es_gratuito: Boolean(updatedEvt.esGratuito),
+      precio_label: updatedEvt.precioLabel,
+      organizador: updatedEvt.organizador,
+      descripcion: updatedEvt.descripcion,
+      imagen_webp: updatedEvt.imagen,
+      tags: Array.isArray(updatedEvt.tags) ? updatedEvt.tags : []
+    })
+    .eq('id', evtId);
+
+  if (error) {
+    console.error('[DB updateEventInDb]', error.message);
+    return { ok: false, error: error.message };
+  }
+  return { ok: true, error: null };
 }
 
 export async function toggleEventFeaturedInDb(evtId, nextFeatured) {
-  if (!isSupabaseConfigured || !supabase) return;
-  await supabase
+  if (!isSupabaseConfigured || !supabase) return { ok: true, error: null };
+  const { error } = await supabase
     .from('eventos_municipales')
     .update({ es_destacado: nextFeatured })
     .eq('id', evtId);
+  if (error) {
+    console.error('[DB toggleEventFeaturedInDb]', error.message);
+    return { ok: false, error: error.message };
+  }
+  return { ok: true, error: null };
 }
 
 export async function toggleEventActiveInDb(evtId, nextActivo) {
-  if (!isSupabaseConfigured || !supabase) return;
-  await supabase
+  if (!isSupabaseConfigured || !supabase) return { ok: true, error: null };
+  const { error } = await supabase
     .from('eventos_municipales')
     .update({ activo: nextActivo })
     .eq('id', evtId);
+  if (error) {
+    console.error('[DB toggleEventActiveInDb]', error.message);
+    return { ok: false, error: error.message };
+  }
+  return { ok: true, error: null };
 }
 
 export async function deleteEventInDb(evtId) {
-  if (!isSupabaseConfigured || !supabase) return;
-  await supabase.from('eventos_municipales').delete().eq('id', evtId);
+  if (!isSupabaseConfigured || !supabase) return { ok: true, error: null };
+  const { error } = await supabase
+    .from('eventos_municipales')
+    .delete()
+    .eq('id', evtId);
+  if (error) {
+    console.error('[DB deleteEventInDb]', error.message);
+    return { ok: false, error: error.message };
+  }
+  return { ok: true, error: null };
 }
 
 /* ============================================================================
