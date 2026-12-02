@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as maplibregl from 'maplibre-gl';
-import { Layers, Plus, Minus } from 'lucide-react';
+import { Layers, Plus, Minus, Loader2 } from 'lucide-react';
 import {
   getLatitudDarkGoldStyle,
   getLatitudSatelliteStyle
@@ -48,6 +48,7 @@ export default function LeafletLocationPicker({
   onSelectCoords
 }) {
   const [mapLayer, setMapLayer] = useState('dark-gold'); // 'dark-gold' | 'satellite'
+  const [isMapLoading, setIsMapLoading] = useState(true);
   const containerRef = useRef(null);
   const mapRef = useRef(null);
   const markerRef = useRef(null);
@@ -61,6 +62,7 @@ export default function LeafletLocationPicker({
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return undefined;
     let isCancelled = false;
+    setIsMapLoading(true);
 
     const initialLat = Number(coords?.lat ?? -31.4241);
     const initialLng = Number(coords?.lng ?? -64.4978);
@@ -77,6 +79,9 @@ export default function LeafletLocationPicker({
       });
 
       map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-right');
+
+      map.on('load', () => setIsMapLoading(false));
+      map.on('idle', () => setIsMapLoading(false));
 
       const pinEl = createDraggableGoldPinElement(label);
       const marker = new maplibregl.Marker({
@@ -130,6 +135,7 @@ export default function LeafletLocationPicker({
     if (!map) return;
 
     let cancelled = false;
+    setIsMapLoading(true);
     const applyStyle = async () => {
       const nextStyle =
         mapLayer === 'satellite'
@@ -137,6 +143,8 @@ export default function LeafletLocationPicker({
           : await getLatitudDarkGoldStyle();
       if (!cancelled && mapRef.current) {
         mapRef.current.setStyle(nextStyle);
+      } else if (!cancelled) {
+        setIsMapLoading(false);
       }
     };
     applyStyle();
@@ -188,6 +196,18 @@ export default function LeafletLocationPicker({
           ref={containerRef}
           className="w-full h-full latitud-vector-map"
         />
+
+        {/* Mini pestaña flotante de carga mientras se renderiza el mapa */}
+        {isMapLoading && (
+          <div className="absolute top-2.5 left-1/2 -translate-x-1/2 z-30 pointer-events-none animate-fadeIn">
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#0B0B0E]/92 backdrop-blur-md border border-[#D4AF37]/50 shadow-lg">
+              <Loader2 className="w-3 h-3 text-[#F5D77F] animate-spin shrink-0" />
+              <span className="text-[10px] font-semibold text-[#FAF6EE] whitespace-nowrap">
+                Cargando mapa...
+              </span>
+            </div>
+          </div>
+        )}
 
         {/* Botones Zoom +/- en la esquina superior izquierda */}
         <div className="absolute top-2.5 left-2.5 z-20 flex flex-col rounded-xl bg-[#0B0B0E]/90 backdrop-blur-md border border-gold-border/50 shadow-lg overflow-hidden">

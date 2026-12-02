@@ -53,7 +53,8 @@ export async function uploadOptimizedWebpImage(
 
   const safeName = sanitizeFileName(rawFile.name);
   const ext = optimized.file.type === 'image/webp' ? 'webp' : 'jpg';
-  const filePath = `${userId}/${Date.now()}-${safeName}.${ext}`;
+  const uniqueSuffix = Math.random().toString(36).slice(2, 7);
+  const filePath = `${userId}/${Date.now()}-${uniqueSuffix}-${safeName}.${ext}`;
 
   const { error: uploadError } = await supabase.storage
     .from(bucketName)
@@ -73,6 +74,14 @@ export async function uploadOptimizedWebpImage(
   const { data: publicUrlData } = supabase.storage
     .from(bucketName)
     .getPublicUrl(filePath);
+
+  if (optimized.url && optimized.url.startsWith('blob:')) {
+    try {
+      URL.revokeObjectURL(optimized.url);
+    } catch {
+      // Ignorar si ya fue liberada
+    }
+  }
 
   return {
     ...optimized,

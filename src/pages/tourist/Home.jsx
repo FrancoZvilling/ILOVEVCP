@@ -20,6 +20,7 @@ import { categoriasMock } from '../../data/mocks/categorias';
 import { comerciosMock } from '../../data/mocks/comercios';
 import { eventosMock } from '../../data/mocks/eventos';
 import EventsFeed from '../../components/tourist/EventsFeed';
+import { renderCategoryIcon } from '../../utils/categoryIcons';
 
 export default function Home({ currentZone, userName = '', categories = categoriasMock, allComercios = comerciosMock, allEvents = eventosMock, onOpenZoneSelector, onSelectBusiness, onSelectEvent }) {
   const [activeSection, setActiveSection] = useState('beneficios'); // 'beneficios' | 'eventos'
@@ -32,40 +33,37 @@ export default function Home({ currentZone, userName = '', categories = categori
     (e) => e.activo !== false && (!currentZone?.id || e.localidadId === currentZone.id)
   ).length;
 
-  // Mapeo dinámico de íconos para categorías
-  const getCategoryIcon = (iconName) => {
-    switch (iconName) {
-      case 'Utensils':
-        return <Utensils className="w-5 h-5" />;
-      case 'Bed':
-        return <Bed className="w-5 h-5" />;
-      case 'Compass':
-        return <Compass className="w-5 h-5" />;
-      case 'Sparkles':
-        return <Sparkles className="w-5 h-5" />;
-      case 'Wine':
-        return <Wine className="w-5 h-5" />;
-      default:
-        return <Tag className="w-5 h-5" />;
-    }
-  };
+  // Mapeo dinámico de íconos para todos los rubros oficiales (incluidos nuevos creados por el Admin)
+  const getCategoryIcon = (iconName) => renderCategoryIcon(iconName, 'w-5 h-5');
 
-  // Filtrado estricto por localidad activa, estado, categoría y búsqueda inteligente + orden por Destacado y Cercanía (km)
+  const normalizeText = (raw = '') =>
+    String(raw)
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
+
+  const activeCategoryList = categories?.length > 0 ? categories : categoriasMock;
+
+  // Filtrado estricto por localidad activa, estado, categoría y búsqueda inteligente sin acentos + orden por Destacado y Cercanía (km)
   const filteredComercios = allComercios
     .filter((c) => c.estado !== 'pausado')
     .filter((c) => !currentZone?.id || c.localidadId === currentZone.id)
     .filter((comercio) => {
       const matchesCategory = !selectedCategory || comercio.categoriaId === selectedCategory;
 
-      const query = searchQuery.trim().toLowerCase();
-      const matchesQuery = !query || (
-        comercio.nombre?.toLowerCase().includes(query) ||
-        comercio.eslogan?.toLowerCase().includes(query) ||
-        comercio.direccion?.toLowerCase().includes(query) ||
-        comercio.categoriaId?.toLowerCase().includes(query) ||
-        comercio.promocionPrincipal?.titulo?.toLowerCase().includes(query) ||
-        comercio.promocionPrincipal?.descuento?.toLowerCase().includes(query)
-      );
+      const query = normalizeText(searchQuery.trim());
+      if (!query) return matchesCategory;
+
+      const catObj = activeCategoryList.find((cat) => cat.id === comercio.categoriaId);
+      const matchesQuery =
+        normalizeText(comercio.nombre).includes(query) ||
+        normalizeText(comercio.eslogan).includes(query) ||
+        normalizeText(comercio.descripcion).includes(query) ||
+        normalizeText(comercio.direccion).includes(query) ||
+        normalizeText(comercio.categoriaId).includes(query) ||
+        normalizeText(catObj?.nombre).includes(query) ||
+        normalizeText(comercio.promocionPrincipal?.titulo).includes(query) ||
+        normalizeText(comercio.promocionPrincipal?.descuento).includes(query);
 
       return matchesCategory && matchesQuery;
     })
@@ -327,12 +325,20 @@ export default function Home({ currentZone, userName = '', categories = categori
               >
                 <div className="flex gap-4">
                   {/* Foto miniatura con badge de descuento superpuesto */}
-                  <div className="relative w-20 h-20 rounded-xl overflow-hidden shrink-0 border border-white/10 bg-[#1C1C22]">
-                    <img
-                      src={comercio.fotos[0]}
-                      alt={comercio.nombre}
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                    />
+                  <div className="relative w-20 h-20 rounded-xl overflow-hidden shrink-0 border border-white/10 bg-[#1C1C22] flex items-center justify-center">
+                    {comercio.fotos?.[0] ? (
+                      <img
+                        src={comercio.fotos[0]}
+                        alt={comercio.nombre}
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      />
+                    ) : (
+                      <img
+                        src="/logo.webp"
+                        alt={comercio.nombre}
+                        className="w-10 h-10 object-contain opacity-60"
+                      />
+                    )}
                     {comercio.promocionPrincipal?.descuento && (
                       <div className="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-black/80 backdrop-blur-sm text-[9px] font-black text-[#F5D77F] border border-gold-500/30">
                         {comercio.promocionPrincipal.descuento}

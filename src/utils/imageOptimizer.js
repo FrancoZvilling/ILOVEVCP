@@ -54,48 +54,58 @@ export function optimizeImageToWebp(file, maxDimension = 1280, quality = 0.82) {
         ctx.imageSmoothingQuality = 'high';
         ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
 
-        // Exportación primaria a image/webp con fallback a image/jpeg
-        canvas.toBlob(
-          (blob) => {
-            if (!blob) {
-              resolve({
-                url: canvas.toDataURL('image/jpeg', quality),
-                originalSizeKb,
-                optimizedSizeKb: originalSizeKb,
-                width: targetWidth,
-                height: targetHeight,
-                format: 'WEBP HD',
-                savingsPercent: 0
-              });
-              return;
-            }
-
-            const optimizedSizeKb = Math.max(1, Math.round(blob.size / 1024));
-            const savingsPercent =
-              originalSizeKb > optimizedSizeKb
-                ? Math.round(((originalSizeKb - optimizedSizeKb) / originalSizeKb) * 100)
-                : 0;
-
-            const webpFileName =
-              file.name.replace(/\.[^/.]+$/, '') + '.webp';
-            const webpFile = new File([blob], webpFileName, {
-              type: blob.type || 'image/webp',
-              lastModified: Date.now()
-            });
-
-            const objectUrl = URL.createObjectURL(blob);
-
+        const finalizeBlob = (blob) => {
+          if (!blob) {
             resolve({
-              url: objectUrl,
-              file: webpFile,
-              blob,
+              url: canvas.toDataURL('image/jpeg', quality),
               originalSizeKb,
-              optimizedSizeKb,
+              optimizedSizeKb: originalSizeKb,
               width: targetWidth,
               height: targetHeight,
-              format: blob.type === 'image/webp' ? 'WEBP HD' : 'JPEG HD',
-              savingsPercent
+              format: 'JPEG HD',
+              savingsPercent: 0
             });
+            return;
+          }
+
+          const optimizedSizeKb = Math.max(1, Math.round(blob.size / 1024));
+          const savingsPercent =
+            originalSizeKb > optimizedSizeKb
+              ? Math.round(((originalSizeKb - optimizedSizeKb) / originalSizeKb) * 100)
+              : 0;
+
+          const isWebp = blob.type === 'image/webp';
+          const outExt = isWebp ? '.webp' : '.jpg';
+          const outFileName = file.name.replace(/\.[^/.]+$/, '') + outExt;
+          const outFile = new File([blob], outFileName, {
+            type: isWebp ? 'image/webp' : 'image/jpeg',
+            lastModified: Date.now()
+          });
+
+          const objectUrl = URL.createObjectURL(blob);
+
+          resolve({
+            url: objectUrl,
+            file: outFile,
+            blob,
+            originalSizeKb,
+            optimizedSizeKb,
+            width: targetWidth,
+            height: targetHeight,
+            format: isWebp ? 'WEBP HD' : 'JPEG HD',
+            savingsPercent
+          });
+        };
+
+        // Exportación primaria a image/webp; si Safari/navegador antiguo devuelve image/png,
+        // re-codificamos a image/jpeg para respetar la política estricta de Supabase Storage.
+        canvas.toBlob(
+          (blob) => {
+            if (blob && blob.type !== 'image/webp' && blob.type !== 'image/jpeg') {
+              canvas.toBlob((jpegBlob) => finalizeBlob(jpegBlob), 'image/jpeg', quality);
+              return;
+            }
+            finalizeBlob(blob);
           },
           'image/webp',
           quality

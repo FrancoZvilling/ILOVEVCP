@@ -91,21 +91,16 @@ export default function MerchantBusinessManager({
   const [isSavingBusiness, setIsSavingBusiness] = useState(false);
   const [businessFeedback, setBusinessFeedback] = useState(null);
 
-  // Sincroniza los inputs si cambia el comercio activo (ej. cambio de sucursal o Realtime)
+  // Sincroniza los inputs ÚNICAMENTE cuando el comerciante cambia de sucursal (business?.id),
+  // evitando que un evento Realtime (ej. nueva vista de turista) pise cambios sin guardar
   useEffect(() => {
     setEsloganInput(business?.eslogan || '');
     setHorarioInput(business?.horario || '');
     setWhatsappInput(business?.whatsapp || '');
     setDescripcionInput(business?.descripcion || '');
     setFotosList(Array.isArray(business?.fotos) ? business.fotos : []);
-  }, [
-    business?.id,
-    business?.eslogan,
-    business?.horario,
-    business?.whatsapp,
-    business?.descripcion,
-    business?.fotos
-  ]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [business?.id]);
 
   const discountPresets = ['15% OFF', '20% OFF', '30% OFF', '2x1', 'GIFT'];
 
@@ -198,9 +193,7 @@ export default function MerchantBusinessManager({
           titulo: promoForm.titulo.trim(),
           descuento: promoForm.descuento.trim().toUpperCase(),
           codigo: generateUniquePromoCode(business.nombre, promoForm.descuento),
-          imagen:
-            business.fotos?.[0] ||
-            'https://images.unsplash.com/photo-1544025162-d76694265947?auto=format&fit=crop&w=800&q=80',
+          imagen: business.fotos?.[0] || '',
           validez: promoForm.validez.trim() || 'Válido todos los días',
           condiciones:
             promoForm.condiciones.trim() ||

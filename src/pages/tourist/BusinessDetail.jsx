@@ -85,6 +85,8 @@ export default function BusinessDetail({
 
   useEffect(() => {
     setIsFavorite(isSaved);
+    setLightboxIndex(null);
+    setShowReviewModal(false);
   }, [isSaved, comercio?.id]);
 
   const showToast = (msg) => {
@@ -204,14 +206,9 @@ export default function BusinessDetail({
   };
 
   const galleryImages =
-    comercio.fotos && comercio.fotos.length > 0
-      ? comercio.fotos
-      : [
-          'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?auto=format&fit=crop&w=800&q=80',
-          'https://images.unsplash.com/photo-1544025162-d76694265947?auto=format&fit=crop&w=800&q=80',
-          'https://images.unsplash.com/photo-1551024709-8f23befc6f87?auto=format&fit=crop&w=800&q=80',
-          'https://images.unsplash.com/photo-1552611052-33e04de081de?auto=format&fit=crop&w=800&q=80'
-        ];
+    Array.isArray(comercio.fotos) && comercio.fotos.filter(Boolean).length > 0
+      ? comercio.fotos.filter(Boolean)
+      : ['/logo.webp'];
 
   return (
     <div className="w-full min-h-screen bg-[#0B0B0E] text-[#F5F5F7] pb-24 overflow-x-hidden select-none">
@@ -278,6 +275,12 @@ export default function BusinessDetail({
               </span>
             )}
           </div>
+
+          {comercio.eslogan && (
+            <p className="text-xs text-[#C9A66B] font-medium mt-1">
+              {comercio.eslogan}
+            </p>
+          )}
 
           {/* Calificación y Conteo de Reseñas Sincronizados en Tiempo Real */}
           <div className="flex items-center gap-2 mt-2">
@@ -382,39 +385,53 @@ export default function BusinessDetail({
           </button>
         </div>
 
-        {/* 4. Galería de Fotos con Visor Lightbox */}
-        <section className="pt-2">
-          <div className="flex items-center justify-between mb-3">
-            <h2 className="text-sm font-bold text-white tracking-wide">
-              Galería de fotos (.webp HD)
+        {/* 3b. Descripción del Comercio ("Sobre el local") */}
+        {comercio.descripcion && comercio.descripcion.trim() && (
+          <section className="p-4 rounded-2xl bg-[#141418] border border-white/5 space-y-1.5">
+            <h2 className="text-[11px] font-bold uppercase tracking-wider text-[#C9A66B]">
+              Sobre el local
             </h2>
-            <button
-              type="button"
-              onClick={() => setLightboxIndex(0)}
-              className="text-xs text-[#E5C07B] hover:text-[#F5D77F] flex items-center gap-0.5 cursor-pointer font-semibold"
-            >
-              <span>Ver todo ({galleryImages.length})</span>
-              <ChevronRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
+            <p className="text-xs text-gray-300 leading-relaxed whitespace-pre-line">
+              {comercio.descripcion.trim()}
+            </p>
+          </section>
+        )}
 
-          <div className="grid grid-cols-4 gap-2">
-            {galleryImages.slice(0, 4).map((img, idx) => (
+        {/* 4. Galería de Fotos con Visor Lightbox */}
+        {Array.isArray(comercio.fotos) && comercio.fotos.filter(Boolean).length > 0 && (
+          <section className="pt-1">
+            <div className="flex items-center justify-between mb-3">
+              <h2 className="text-sm font-bold text-white tracking-wide">
+                Galería de fotos
+              </h2>
               <button
-                key={idx}
                 type="button"
-                onClick={() => setLightboxIndex(idx)}
-                className="aspect-square rounded-xl overflow-hidden bg-[#18181D] border border-white/10 hover:border-[#D4AF37] transition-all cursor-pointer group"
+                onClick={() => setLightboxIndex(0)}
+                className="text-xs text-[#E5C07B] hover:text-[#F5D77F] flex items-center gap-0.5 cursor-pointer font-semibold"
               >
-                <img
-                  src={img}
-                  alt={`Foto ${idx + 1}`}
-                  className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-300"
-                />
+                <span>Ver todo ({galleryImages.length})</span>
+                <ChevronRight className="w-3.5 h-3.5" />
               </button>
-            ))}
-          </div>
-        </section>
+            </div>
+
+            <div className="grid grid-cols-4 gap-2">
+              {galleryImages.slice(0, 4).map((img, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => setLightboxIndex(idx)}
+                  className="aspect-square rounded-xl overflow-hidden bg-[#18181D] border border-white/10 hover:border-[#D4AF37] transition-all cursor-pointer group"
+                >
+                  <img
+                    src={img}
+                    alt={`Foto ${idx + 1}`}
+                    className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-300"
+                  />
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
 
         {/* 5. Beneficios y Cupones QR Activos del Local (Muestra todas sus promociones activas) */}
         {activePromosToDisplay.length > 0 && (
@@ -532,7 +549,11 @@ export default function BusinessDetail({
                           <h4 className="text-xs font-bold text-white">{rev.autor}</h4>
                           <div className="flex items-center gap-2 text-[10px] text-gray-400">
                             <div className="flex text-[#E5C07B]">
-                              {[...Array(rev.rating)].map((_, i) => (
+                              {[
+                                ...Array(
+                                  Math.min(5, Math.max(1, Math.round(Number(rev.rating || 5))))
+                                )
+                              ].map((_, i) => (
                                 <Star
                                   key={i}
                                   className="w-2.5 h-2.5 fill-[#E5C07B] stroke-[#E5C07B]"

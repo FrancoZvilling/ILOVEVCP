@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import {
   MapPin,
   ChevronDown,
@@ -29,6 +29,7 @@ export default function ZoneSelector({
   const [gpsStatus, setGpsStatus] = useState('checking'); // 'checking' | 'prompt' | 'detected' | 'out_of_range' | 'manual_fallback'
   const [userCoords, setUserCoords] = useState(initialCoords);
   const [gpsMessage, setGpsMessage] = useState(null);
+  const hasCheckedInitialGpsRef = useRef(false);
 
   const activeZones = useMemo(() => {
     const active = localities.filter((loc) => loc.activa !== false);
@@ -130,8 +131,12 @@ export default function ZoneSelector({
     );
   }, [applyCoordinatesDetection]);
 
-  // Al entrar a Zonas: verifica si el GPS ya estaba permitido para detectar en silencio y en tiempo real
+  // Al entrar a Zonas: verifica 1 sola vez si el GPS ya estaba permitido para detectar en silencio
+  // (sin volver a reabrir el modal si llegan actualizaciones Realtime de localidades)
   useEffect(() => {
+    if (hasCheckedInitialGpsRef.current) return undefined;
+    hasCheckedInitialGpsRef.current = true;
+
     let isMounted = true;
 
     const checkGpsPermission = async () => {

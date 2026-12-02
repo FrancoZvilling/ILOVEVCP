@@ -15,12 +15,14 @@ import {
   Award
 } from 'lucide-react';
 import { filterRedemptionsByPeriod } from '../../utils/metricsHelpers';
+import { categoriasMock } from '../../data/mocks/categorias';
 
 export default function AdminMetricsView({
   businesses = [],
   pendingBusinesses = [],
   coupons = [],
   localities = [],
+  categories = [],
   onGoToModeration
 }) {
   const [period, setPeriod] = useState('month'); // 'today' | 'week' | 'month' | 'all'
@@ -193,13 +195,19 @@ export default function AdminMetricsView({
           <div className="bg-gradient-to-br from-[#1C1A14] via-[#141418] to-[#121216] border border-gold-border/60 rounded-3xl p-4 sm:p-5 space-y-4 shadow-xl">
             <div className="flex items-center gap-3.5">
               <img
-                src={activeInspected.fotos?.[0]}
+                src={activeInspected.fotos?.[0] || '/logo.webp'}
                 alt={activeInspected.nombre}
-                className="w-16 h-16 rounded-2xl object-cover border border-white/10 shrink-0"
+                className="w-16 h-16 rounded-2xl object-cover border border-white/10 shrink-0 bg-[#0B0B0E]"
               />
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-1.5 flex-wrap">
-                  <span className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-[9px] font-bold uppercase">
+                  <span
+                    className={`px-2 py-0.5 rounded border text-[9px] font-bold uppercase ${
+                      activeInspected.estado === 'pausado'
+                        ? 'bg-red-500/15 border-red-500/30 text-red-300'
+                        : 'bg-emerald-500/15 border-emerald-500/30 text-emerald-400'
+                    }`}
+                  >
                     {activeInspected.estado === 'pausado' ? 'PAUSADO' : 'ACTIVO'}
                   </span>
                   {activeInspected.esPremium && (
@@ -566,15 +574,14 @@ export default function AdminMetricsView({
               )}
             </div>
 
-            {/* Filtro Rápido por los 5 Rubros Reales */}
+            {/* Filtro Rápido por todos los Rubros Oficiales (incluidos nuevos creados por Admin) */}
             <div className="flex gap-1.5 overflow-x-auto pt-1 pb-1.5 scrollbar-none">
               {[
                 { id: 'all', label: 'Todos' },
-                { id: 'gastronomia', label: 'Gastronomía' },
-                { id: 'alojamiento', label: 'Alojamiento' },
-                { id: 'experiencias', label: 'Experiencias' },
-                { id: 'relax', label: 'Spa & Relax' },
-                { id: 'nocturno', label: 'Bares & Ocio' }
+                ...(categories?.length > 0 ? categories : categoriasMock).map((c) => ({
+                  id: c.id,
+                  label: c.nombre
+                }))
               ].map((cat) => {
                 const isActive = selectedCategory === cat.id;
                 return (
@@ -618,9 +625,9 @@ export default function AdminMetricsView({
                     <div className="flex items-center justify-between gap-3">
                       <div className="flex items-center gap-3 min-w-0">
                         {/* Posición en Ranking + Foto */}
-                        <div className="relative w-12 h-12 rounded-2xl overflow-hidden shrink-0 border border-white/10 bg-[#0B0B0E]">
+                        <div className="relative w-12 h-12 rounded-2xl overflow-hidden shrink-0 border border-white/10 bg-[#0B0B0E] flex items-center justify-center">
                           <img
-                            src={biz.fotos?.[0]}
+                            src={biz.fotos?.[0] || '/logo.webp'}
                             alt={biz.nombre}
                             className="w-full h-full object-cover group-hover:scale-105 transition-transform"
                           />

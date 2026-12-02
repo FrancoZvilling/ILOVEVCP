@@ -11,9 +11,17 @@ import {
   ExternalLink,
   Sparkles,
   ChevronDown,
-  AlertCircle
+  AlertCircle,
+  Plus,
+  Pencil
 } from 'lucide-react';
 import { categoriasMock } from '../../data/mocks/categorias';
+import {
+  CATEGORY_ICON_OPTIONS,
+  renderCategoryIcon,
+  guessCategoryIconName,
+  slugifyCategoryId
+} from '../../utils/categoryIcons';
 
 export default function AdminModerationView({
   pendingBusinesses = [],
@@ -43,7 +51,14 @@ export default function AdminModerationView({
 
   const getConfigFor = (biz) => {
     const existing = moderationConfig[biz.id];
+    const suggestedName = (biz.categoriaNombre || '').trim();
     return {
+      createNewCategory:
+        existing?.createNewCategory ?? Boolean(biz.isNewCategorySuggested),
+      newCategoryName: existing?.newCategoryName ?? suggestedName,
+      newCategorySubtitle: existing?.newCategorySubtitle ?? '',
+      newCategoryIcon:
+        existing?.newCategoryIcon ?? guessCategoryIconName(suggestedName),
       assignedCategoryId:
         existing?.assignedCategoryId ??
         (biz.categoriaId && biz.categoriaId !== 'other'
@@ -71,13 +86,32 @@ export default function AdminModerationView({
 
   const handleConfirmApprove = async (biz) => {
     const cfg = getConfigFor(biz);
+    if (
+      biz.isNewCategorySuggested &&
+      cfg.createNewCategory &&
+      !cfg.newCategoryName?.trim()
+    ) {
+      showFeedback(
+        'error',
+        'Ingresá el nombre oficial del nuevo rubro antes de aprobar, o elegí uno existente.'
+      );
+      return;
+    }
+
     setBusyId(biz.id);
     try {
       const result = onApproveBusiness ? await onApproveBusiness(biz, cfg) : { ok: true };
       if (result && result.ok === false) {
         showFeedback('error', `No se pudo aprobar "${biz.nombre}": ${result.error || 'Error de conexión'}`);
       } else {
-        showFeedback('approved', `¡"${biz.nombre}" fue aprobado y publicado en vivo en la guía!`);
+        const extraCatMsg =
+          biz.isNewCategorySuggested && cfg.createNewCategory
+            ? ` (nuevo rubro oficial "${cfg.newCategoryName.trim()}" creado)`
+            : '';
+        showFeedback(
+          'approved',
+          `¡"${biz.nombre}" fue aprobado y publicado en vivo en la guía!${extraCatMsg}`
+        );
       }
     } finally {
       setBusyId(null);
@@ -361,45 +395,179 @@ export default function AdminModerationView({
                     )}
 
                     {/* Resolución 2: Si sugirió un Rubro Nuevo ("Otro rubro") */}
-                    {biz.isNewCategorySuggested && (
-                      <div className="p-3.5 rounded-2xl bg-[#1C1A14] border border-[#D4AF37]/50 space-y-2">
-                        <div className="flex items-center justify-between">
-                          <span className="text-[11px] font-bold text-[#F5D77F] flex items-center gap-1.5">
-                            <Tag className="w-3.5 h-3.5" />
-                            <span>Asignar Rubro Oficial</span>
-                          </span>
-                        </div>
-                        <p className="text-[11px] text-gray-300">
-                          El local sugirió:{' '}
-                          <strong className="text-white">
-                            &quot;{biz.categoriaNombre}&quot;
-                          </strong>
-                          . Seleccioná en qué categoría oficial publicarlo:
-                        </p>
-                        <select
-                          value={cfg.assignedCategoryId}
-                          onChange={(e) =>
-                            updateConfigFor(
-                              biz.id,
-                              'assignedCategoryId',
-                              e.target.value
-                            )
-                          }
-                          className="w-full bg-[#0B0B0E] border border-[#D4AF37]/50 rounded-xl px-3 py-2 text-xs text-white focus:outline-none cursor-pointer"
-                        >
-                          {availableCategories.map((cat) => (
-                            <option
-                              key={cat.id}
-                              value={cat.id}
-                              className="bg-[#141418]"
+                    {biz.isNewCategorySuggested && (() => {
+                      const candidateSlug = slugifyCategoryId(cfg.newCategoryName);
+                      const matchingExisting = candidateSlug
+                        ? availableCategories.find((c) => c.id === candidateSlug)
+                        : null;
+
+                      return (
+                        <div className="p-3.5 rounded-2xl bg-[#1C1A14] border border-[#D4AF37]/50 space-y-3">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-bold text-[#F5D77F] flex items-center gap-1.5">
+                              <Tag className="w-3.5 h-3.5" />
+                              <span>Rubro Sugerido por el Comercio</span>
+                            </span>
+                            <span className="text-[9px] px-2 py-0.5 rounded bg-[#D4AF37]/20 text-[#F5D77F] font-bold">
+                              NUEVO
+                            </span>
+                          </div>
+
+                          <p className="text-[11px] text-gray-300 leading-snug">
+                            El local sugirió:{' '}
+                            <strong className="text-white">
+                              &quot;{biz.categoriaNombre}&quot;
+                            </strong>
+                            . Podés crearlo como rubro oficial (editando su nombre si querés) o asignarlo a uno existente:
+                          </p>
+
+                          {/* Switcher: Crear nuevo rubro oficial vs Usar rubro existente */}
+                          <div className="grid grid-cols-2 p-1 rounded-xl bg-[#0B0B0E] border border-white/10">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateConfigFor(biz.id, 'createNewCategory', true)
+                              }
+                              className={`py-1.5 px-2 rounded-lg text-[10px] font-bold flex items-center justify-center gap-1 transition-all cursor-pointer ${
+                                cfg.createNewCategory
+                                  ? 'bg-gradient-to-r from-[#F5D77F] via-[#D4AF37] to-[#B8860B] text-[#0B0B0E]'
+                                  : 'text-gray-400 hover:text-white'
+                              }`}
                             >
-                              {cat.nombre}
-                              {cat.beneficioMax ? ` (${cat.beneficioMax})` : ''}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    )}
+                              <Plus className="w-3 h-3 stroke-[2.5]" />
+                              <span>Crear rubro oficial</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateConfigFor(biz.id, 'createNewCategory', false)
+                              }
+                              className={`py-1.5 px-2 rounded-lg text-[10px] font-bold flex items-center justify-center gap-1 transition-all cursor-pointer ${
+                                !cfg.createNewCategory
+                                  ? 'bg-gradient-to-r from-[#F5D77F] via-[#D4AF37] to-[#B8860B] text-[#0B0B0E]'
+                                  : 'text-gray-400 hover:text-white'
+                              }`}
+                            >
+                              <Tag className="w-3 h-3" />
+                              <span>Usar existente</span>
+                            </button>
+                          </div>
+
+                          {cfg.createNewCategory ? (
+                            <div className="space-y-3 pt-1 animate-fadeIn">
+                              {/* Nombre editable del nuevo rubro */}
+                              <div className="space-y-1">
+                                <label className="text-[10px] font-semibold text-[#E5C07B] flex items-center gap-1">
+                                  <Pencil className="w-3 h-3" />
+                                  <span>Nombre oficial del rubro (editable)</span>
+                                </label>
+                                <input
+                                  type="text"
+                                  value={cfg.newCategoryName}
+                                  onChange={(e) => {
+                                    const nextVal = e.target.value;
+                                    updateConfigFor(biz.id, 'newCategoryName', nextVal);
+                                    if (!moderationConfig[biz.id]?.iconManuallyPicked) {
+                                      updateConfigFor(
+                                        biz.id,
+                                        'newCategoryIcon',
+                                        guessCategoryIconName(nextVal)
+                                      );
+                                    }
+                                  }}
+                                  placeholder="Ej. Informática, Indumentaria, Servicios..."
+                                  className="w-full bg-[#0B0B0E] border border-[#D4AF37]/50 focus:border-[#F5D77F] rounded-xl px-3 py-2 text-xs font-semibold text-white placeholder-gray-600 focus:outline-none"
+                                />
+                                {matchingExisting ? (
+                                  <p className="text-[10px] text-amber-300">
+                                    Ya existe el rubro oficial &quot;{matchingExisting.nombre}&quot;. Al aprobar se vinculará a ese rubro.
+                                  </p>
+                                ) : (
+                                  <p className="text-[10px] text-emerald-300/90">
+                                    Se creará &quot;{cfg.newCategoryName?.trim() || '...'}&quot; y quedará disponible en toda la app para futuros comercios.
+                                  </p>
+                                )}
+                              </div>
+
+                              {/* Subtítulo corto opcional (para tarjetas del Inicio) */}
+                              <div className="space-y-1">
+                                <label className="text-[10px] font-semibold text-gray-300 block">
+                                  Subtítulo corto (opcional)
+                                </label>
+                                <input
+                                  type="text"
+                                  value={cfg.newCategorySubtitle}
+                                  onChange={(e) =>
+                                    updateConfigFor(
+                                      biz.id,
+                                      'newCategorySubtitle',
+                                      e.target.value
+                                    )
+                                  }
+                                  placeholder="Ej. Tecnología & Soporte, Moda & Accesorios..."
+                                  className="w-full bg-[#0B0B0E] border border-white/10 focus:border-[#D4AF37] rounded-xl px-3 py-2 text-xs text-white placeholder-gray-600 focus:outline-none"
+                                />
+                              </div>
+
+                              {/* Selector visual de ícono para el nuevo rubro */}
+                              <div className="space-y-1.5">
+                                <label className="text-[10px] font-semibold text-gray-300 block">
+                                  Ícono en la app
+                                </label>
+                                <div className="grid grid-cols-4 gap-1.5">
+                                  {CATEGORY_ICON_OPTIONS.slice(0, 12).map((opt) => {
+                                    const active = cfg.newCategoryIcon === opt.name;
+                                    return (
+                                      <button
+                                        key={opt.name}
+                                        type="button"
+                                        onClick={() => {
+                                          updateConfigFor(biz.id, 'newCategoryIcon', opt.name);
+                                          updateConfigFor(biz.id, 'iconManuallyPicked', true);
+                                        }}
+                                        className={`py-1.5 px-1 rounded-xl border flex flex-col items-center gap-1 transition-all cursor-pointer ${
+                                          active
+                                            ? 'bg-[#D4AF37]/25 border-[#F5D77F] text-[#F5D77F]'
+                                            : 'bg-[#0B0B0E] border-white/10 text-gray-400 hover:text-white'
+                                        }`}
+                                      >
+                                        {renderCategoryIcon(opt.name, 'w-3.5 h-3.5')}
+                                        <span className="text-[8px] font-semibold truncate w-full text-center">
+                                          {opt.label}
+                                        </span>
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            </div>
+                          ) : (
+                            <select
+                              value={cfg.assignedCategoryId}
+                              onChange={(e) =>
+                                updateConfigFor(
+                                  biz.id,
+                                  'assignedCategoryId',
+                                  e.target.value
+                                )
+                              }
+                              className="w-full bg-[#0B0B0E] border border-[#D4AF37]/50 rounded-xl px-3 py-2 text-xs text-white focus:outline-none cursor-pointer"
+                            >
+                              {availableCategories.map((cat) => (
+                                <option
+                                  key={cat.id}
+                                  value={cat.id}
+                                  className="bg-[#141418]"
+                                >
+                                  {cat.nombre}
+                                  {cat.beneficioMax ? ` (${cat.beneficioMax})` : ''}
+                                </option>
+                              ))}
+                            </select>
+                          )}
+                        </div>
+                      );
+                    })()}
 
                     {/* Opción: Publicar directamente como Comercio Destacado */}
                     <label className="flex items-center justify-between p-3 rounded-2xl bg-[#0B0B0E] border border-white/5 cursor-pointer hover:border-gold-border/40">

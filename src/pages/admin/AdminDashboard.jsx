@@ -104,6 +104,7 @@ export default function AdminDashboard({
             pendingBusinesses={pendingBusinesses}
             coupons={coupons}
             localities={localities}
+            categories={categories}
             events={events}
             onGoToModeration={() => onTabChange && onTabChange('moderation')}
           />

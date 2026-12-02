@@ -82,6 +82,7 @@ export default function App() {
   const [categories, setCategories] = useState(categoriasMock);
   const [activeZone, setActiveZone] = useState(localidadesMock[0]); // Carlos Paz
   const [userCoords, setUserCoords] = useState(null);
+  const [pendingDeepLinkZoneId, setPendingDeepLinkZoneId] = useState(null);
   const [pendingDeepLinkComercioId, setPendingDeepLinkComercioId] = useState(null);
   const [showZoneSelector, setShowZoneSelector] = useState(false);
   const [activeTab, setActiveTab] = useState('home');
@@ -275,6 +276,28 @@ export default function App() {
     return () => unsubscribe();
   }, []);
 
+  // Si el usuario llegó por un QR Maestro de localidad (?zona=cosquin), aplicar la zona
+  // apenas carguen las localidades reales desde Supabase (incluso tras volver de Google OAuth)
+  useEffect(() => {
+    if (!pendingDeepLinkZoneId || localities.length === 0) return;
+    const targetZone = localities.find(
+      (l) => l.id === pendingDeepLinkZoneId && l.activa !== false
+    );
+    if (targetZone) {
+      setActiveZone(targetZone);
+      setPendingDeepLinkZoneId(null);
+      try {
+        sessionStorage.removeItem('latitud_deeplink_zona');
+      } catch {
+        // Fallback silencioso
+      }
+      if (isAuthenticated && userProfile?.rol !== 'admin') {
+        setShowZoneSelector(false);
+        updateOwnProfileFields({ localidad_preferida_id: targetZone.id });
+      }
+    }
+  }, [pendingDeepLinkZoneId, localities, isAuthenticated, userProfile?.rol]);
+
   // Si el usuario llegó por un enlace compartido (?comercio=...) antes de loguearse, abrirlo al autenticarse
   useEffect(() => {
     if (!isAuthenticated || !pendingDeepLinkComercioId) return;
@@ -289,6 +312,11 @@ export default function App() {
       setActiveTab('home');
       setSelectedBusiness(targetBiz);
       setPendingDeepLinkComercioId(null);
+      try {
+        sessionStorage.removeItem('latitud_deeplink_comercio');
+      } catch {
+        // Fallback silencioso
+      }
     }
   }, [isAuthenticated, pendingDeepLinkComercioId, businesses, localities]);
 
@@ -353,15 +381,28 @@ export default function App() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const qrParam = params.get('qr'); // 'maestro' | 'carteleria'
-    const zonaParam = params.get('zona'); // ej: 'carlos-paz', 'cosquin'
-    const comercioParam = params.get('comercio'); // ej: 'resto-lago'
+    let zonaParam = params.get('zona'); // ej: 'carlos-paz', 'cosquin'
+    let comercioParam = params.get('comercio'); // ej: 'resto-lago'
     const forceNewUser = params.get('nuevo') === '1';
 
-    if (zonaParam) {
-      const targetZone = localities.find((l) => l.id === zonaParam && l.activa !== false);
-      if (targetZone) {
-        setActiveZone(targetZone);
+    // Persistir o recuperar Deep Links a través de redirecciones OAuth (Google Login)
+    try {
+      if (zonaParam) {
+        sessionStorage.setItem('latitud_deeplink_zona', zonaParam);
+      } else {
+        zonaParam = sessionStorage.getItem('latitud_deeplink_zona');
       }
+      if (comercioParam) {
+        sessionStorage.setItem('latitud_deeplink_comercio', comercioParam);
+      } else {
+        comercioParam = sessionStorage.getItem('latitud_deeplink_comercio');
+      }
+    } catch {
+      // Fallback silencioso si sessionStorage está restringido
+    }
+
+    if (zonaParam) {
+      setPendingDeepLinkZoneId(zonaParam);
     }
 
     if (comercioParam) {
@@ -415,6 +456,8 @@ export default function App() {
         ...prev,
         id: userData.id || prev.id,
         nombre: userData.nombre || prev.nombre,
+        firstName: userData.firstName ?? prev.firstName ?? '',
+        lastName: userData.lastName ?? prev.lastName ?? '',
         email: userData.email || prev.email,
         telefono: userData.telefono || userData.whatsapp || prev.telefono,
         iniciales: userData.iniciales || prev.iniciales,
@@ -437,7 +480,12 @@ export default function App() {
       setShowZoneSelector(false);
     } else {
       setCurrentRole('tourist');
-      setShowZoneSelector(true);
+      const hasResolvedZone = Boolean(
+        userData?.localidadPreferidaId ||
+          pendingDeepLinkZoneId ||
+          pendingDeepLinkComercioId
+      );
+      setShowZoneSelector(!hasResolvedZone);
     }
   };
 
@@ -478,12 +526,15 @@ export default function App() {
     setUserProfile({
       id: null,
       nombre: '',
+      firstName: '',
+      lastName: '',
       email: '',
       telefono: '',
       iniciales: 'TU',
       rol: 'tourist',
       localidadPreferidaId: null
     });
+    setIsPasswordRecovery(false);
     setSavedBusinessIds([]);
     setSavedEventIds([]);
     setPendingBusinesses([]);
@@ -811,17 +862,48 @@ export default function App() {
       };
     }
 
-    const finalCategoriaId =
+    let finalCategoriaId =
       pendingBiz.isNewCategorySuggested || pendingBiz.categoriaId === 'other'
         ? cfg.assignedCategoryId || 'experiencias'
         : pendingBiz.categoriaId;
+    let newCategoryToInsert = null;
+
+    if (
+      pendingBiz.isNewCategorySuggested &&
+      cfg.createNewCategory &&
+      cfg.newCategoryName?.trim()
+    ) {
+      const cleanName = cfg.newCategoryName.trim();
+      const slugCatId = cleanName
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/(^-|-$)/g, '');
+      finalCategoriaId = slugCatId || `rubro-${Date.now()}`;
+
+      const alreadyExists = categories.some((c) => c.id === finalCategoriaId);
+      if (!alreadyExists) {
+        newCategoryToInsert = {
+          id: finalCategoriaId,
+          nombre: cleanName,
+          icono: cfg.newCategoryIcon || 'Tag',
+          beneficioMax:
+            cfg.newCategorySubtitle?.trim() || 'Descuentos Exclusivos',
+          palabrasClave: [cleanName.toLowerCase()],
+          orden: categories.length + 1,
+          activa: true
+        };
+      }
+    }
 
     const res = await approvePendingBusinessInDb(
       pendingBiz,
       finalLocalidadId,
       finalCategoriaId,
       Boolean(cfg.markAsPremium),
-      newLocalityToInsert
+      newLocalityToInsert,
+      newCategoryToInsert
     );
 
     if (res && res.ok === false) {
@@ -832,6 +914,13 @@ export default function App() {
       setLocalities((prev) => {
         if (prev.some((l) => l.id === newLocalityToInsert.id)) return prev;
         return [...prev, newLocalityToInsert];
+      });
+    }
+
+    if (newCategoryToInsert) {
+      setCategories((prev) => {
+        if (prev.some((c) => c.id === newCategoryToInsert.id)) return prev;
+        return [...prev, newCategoryToInsert];
       });
     }
 
@@ -1220,24 +1309,29 @@ export default function App() {
                 />
               )}
 
-              {activeTab === 'profile' && (
-                showSavedBusinesses ? (
+              {activeTab === 'profile' && (() => {
+                const visibleSavedBusinesses = businessesWithRealDistance.filter(
+                  (c) => c.estado !== 'pausado' && savedBusinessIds.includes(c.id)
+                );
+                const visibleSavedEvents = events.filter(
+                  (e) => e.activo !== false && savedEventIds.includes(e.id)
+                );
+
+                return showSavedBusinesses ? (
                   <SavedBusinessesView
-                    savedBusinesses={businesses.filter((c) => savedBusinessIds.includes(c.id))}
-                    savedEvents={events.filter((e) => savedEventIds.includes(e.id))}
+                    savedBusinesses={visibleSavedBusinesses}
+                    savedEvents={visibleSavedEvents}
                     onBack={() => setShowSavedBusinesses(false)}
                     onSelectBusiness={(comercio) => {
                       setShowSavedBusinesses(false);
-                      setSelectedBusiness(comercio);
-                      setActiveTab('home');
+                      handleSelectBusiness(comercio);
                     }}
                     onSelectEvent={(evento) => {
                       setSelectedEvent(evento);
                     }}
                     onNavigateToMap={(comercio) => {
                       setShowSavedBusinesses(false);
-                      setSelectedBusiness(comercio);
-                      setActiveTab('map');
+                      handleNavigateToMap(comercio);
                     }}
                     onRemoveSaved={handleToggleSaveBusiness}
                     onRemoveSavedEvent={handleToggleSaveEvent}
@@ -1256,7 +1350,7 @@ export default function App() {
                       ...userProfile,
                       zona: activeZone.nombre
                     }}
-                    savedCount={savedBusinessIds.length + savedEventIds.length}
+                    savedCount={visibleSavedBusinesses.length + visibleSavedEvents.length}
                     redeemedCount={coupons.reduce((acc, c) => acc + (c.misCanjesCount ?? 0), 0)}
                     ownedBusinesses={ownedBusinesses}
                     pendingOwnedBusinesses={pendingOwnedBusinesses}
@@ -1296,29 +1390,36 @@ export default function App() {
                     onRoleChange={handleProtectedRoleSwitch}
                     onLogout={handleLogout}
                   />
-                )
-              )}
+                );
+              })()}
             </>
           )}
         </main>
 
         {/* Modal de Cupón Activo con QR */}
-        {activeCoupon && (
-          <ActiveCouponModal
-            coupon={coupons.find((c) => c.id === activeCoupon.id) || activeCoupon}
-            touristUser={{
-              id: userProfile?.id,
-              nombre: userProfile?.nombre
-            }}
-            onClose={() => setActiveCoupon(null)}
-            onToggleSave={handleToggleSaveCoupon}
-            onRedemptionDetected={() => {
-              if (loadCloudDataRef.current) {
-                loadCloudDataRef.current({ routeBySession: false });
-              }
-            }}
-          />
-        )}
+        {activeCoupon && (() => {
+          const liveCoupon = coupons.find((c) => c.id === activeCoupon.id) || activeCoupon;
+          const parentBiz = businesses.find((b) => b.id === liveCoupon.comercioId);
+          const isCouponOrBizPaused =
+            liveCoupon.activa === false || parentBiz?.estado === 'pausado';
+
+          return (
+            <ActiveCouponModal
+              coupon={{ ...liveCoupon, isPaused: isCouponOrBizPaused }}
+              touristUser={{
+                id: userProfile?.id,
+                nombre: userProfile?.nombre
+              }}
+              onClose={() => setActiveCoupon(null)}
+              onToggleSave={handleToggleSaveCoupon}
+              onRedemptionDetected={() => {
+                if (loadCloudDataRef.current) {
+                  loadCloudDataRef.current({ routeBySession: false });
+                }
+              }}
+            />
+          );
+        })()}
 
         {/* Modal de Seguridad y Contraseña */}
         {showSecurityModal && (
@@ -1326,17 +1427,24 @@ export default function App() {
             userPhone={userProfile.telefono}
             onClose={() => setShowSecurityModal(false)}
             onSaveSuccess={async (data) => {
-              if (data.phone) {
+              if (data.phone !== undefined) {
+                const phoneRes = await updateOwnProfileFields({ whatsapp: data.phone });
+                if (phoneRes && phoneRes.ok === false) {
+                  return { ok: false, error: phoneRes.error || 'No se pudo actualizar tu teléfono.' };
+                }
                 setUserProfile((prev) => ({ ...prev, telefono: data.phone }));
-                await updateOwnProfileFields({ whatsapp: data.phone });
               }
               if (data.newPassword) {
                 try {
                   await updateUserPassword(data.newPassword);
-                } catch {
-                  // Manejado silenciosamente
+                } catch (err) {
+                  return {
+                    ok: false,
+                    error: err?.message || 'No se pudo actualizar tu contraseña.'
+                  };
                 }
               }
+              return { ok: true, error: null };
             }}
           />
         )}

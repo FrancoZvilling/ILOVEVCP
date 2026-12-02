@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useId } from 'react';
 import { Html5Qrcode } from 'html5-qrcode';
 import {
   ScanLine,
@@ -36,8 +36,9 @@ export default function MerchantQrScanner({
   const [confirmedMeta, setConfirmedMeta] = useState(null);
   const [errorText, setErrorText] = useState('');
 
+  const reactId = useId().replace(/[^a-zA-Z0-9]/g, '');
   const scannerRef = useRef(null);
-  const scannerRegionId = useRef(`ilove-qr-reader-${Math.random().toString(36).slice(2, 8)}`).current;
+  const scannerRegionId = `latitud-qr-reader-${reactId}`;
   const isProcessingDecodeRef = useRef(false);
 
   // Cupones pertenecientes a este comercio
@@ -303,6 +304,17 @@ export default function MerchantQrScanner({
 
   return (
     <div className="space-y-5 animate-fadeIn">
+      {/* Aviso amigable si el comercio recién aprobado aún no creó promociones */}
+      {businessCoupons.length === 0 && (
+        <div className="p-3.5 rounded-2xl bg-[#1C1A14] border border-[#D4AF37]/45 text-xs text-[#F5D77F] flex items-start gap-2.5">
+          <QrCode className="w-4 h-4 shrink-0 mt-0.5 text-[#E5C07B]" />
+          <span className="leading-snug">
+            Todavía no tenés promociones QR activas. Creá tu primer beneficio desde la pestaña{' '}
+            <strong className="text-white">Mi Local</strong> para empezar a validar clientes en mostrador.
+          </span>
+        </div>
+      )}
+
       {/* 1. VISTA PRINCIPAL: CÁMARA QR REAL + CÓDIGO MANUAL DE RESPALDO */}
       {(scanStatus === 'idle' || scanStatus === 'error') && (
         <>
@@ -476,7 +488,7 @@ export default function MerchantQrScanner({
           {/* Detalle de la Promoción a Aplicar */}
           <div className="p-3.5 rounded-2xl bg-gradient-to-br from-[#1C1A14] to-[#121216] border border-gold-border/50 flex gap-3 items-center">
             <img
-              src={detectedCoupon.imagen}
+              src={detectedCoupon.imagen || '/logo.webp'}
               alt={detectedCoupon.titulo}
               className="w-14 h-14 rounded-xl object-cover shrink-0 border border-white/10"
             />

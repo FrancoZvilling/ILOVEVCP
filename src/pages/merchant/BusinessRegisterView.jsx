@@ -39,6 +39,7 @@ import {
   parseArgentinaWhatsapp,
   validateArgentinaWhatsapp
 } from '../../utils/contactFormatters';
+import { renderCategoryIcon } from '../../utils/categoryIcons';
 
 export default function BusinessRegisterView({
   localities = [],
@@ -477,22 +478,7 @@ export default function BusinessRegisterView({
     }));
   };
 
-  const getCategoryIcon = (iconName) => {
-    switch (iconName) {
-      case 'Utensils':
-        return <Utensils className="w-4 h-4" />;
-      case 'Bed':
-        return <Bed className="w-4 h-4" />;
-      case 'Compass':
-        return <Compass className="w-4 h-4" />;
-      case 'Sparkles':
-        return <Sparkles className="w-4 h-4" />;
-      case 'Wine':
-        return <Wine className="w-4 h-4" />;
-      default:
-        return <Tag className="w-4 h-4" />;
-    }
-  };
+  const getCategoryIcon = (iconName) => renderCategoryIcon(iconName, 'w-4 h-4');
 
   const handleNextFromStep1 = (e) => {
     e.preventDefault();

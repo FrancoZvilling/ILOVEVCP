@@ -172,6 +172,10 @@ export default function AdminEventsView({
     const selectedLoc =
       localities.find((l) => l.id === eventForm.localidadId) || localities[0];
 
+    const existingEvent = editingEventId
+      ? events.find((ev) => ev.id === editingEventId)
+      : null;
+
     const payload = {
       id: editingEventId || `evento-${Date.now()}`,
       localidadId: eventForm.localidadId || defaultLocId,
@@ -210,7 +214,7 @@ export default function AdminEventsView({
         eventForm.esGratuito ? 'Gratuito' : 'Con Entrada',
         'Agenda Oficial'
       ],
-      activo: true
+      activo: existingEvent ? existingEvent.activo !== false : true
     };
 
     setIsSubmitting(true);
@@ -287,7 +291,7 @@ export default function AdminEventsView({
 
         <div className="p-3 rounded-2xl bg-gradient-to-br from-[#221E14] to-[#141418] border border-gold-border/60 text-center">
           <span className="text-[10px] text-[#E5C07B] uppercase tracking-wider font-bold block">
-            🌿 Destacados
+            ★ Destacados
           </span>
           <span className="font-serif text-xl font-bold text-[#F5D77F] mt-0.5 block">
             {featuredCount}

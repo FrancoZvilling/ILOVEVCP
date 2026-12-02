@@ -25,7 +25,7 @@ export default function ActiveCouponModal({
   const [redemptionSuccess, setRedemptionSuccess] = useState(false);
   const [verifiedTimestamp, setVerifiedTimestamp] = useState('');
 
-  const isPaused = coupon?.activa === false;
+  const isPaused = Boolean(coupon?.isPaused || coupon?.activa === false);
   const personalUsesCount = Number(coupon?.misCanjesCount ?? 0);
 
   // Suscripción en Tiempo Real: cuando el comercio escanea y aprueba este QR,
@@ -72,9 +72,15 @@ export default function ActiveCouponModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4 select-none animate-fadeIn">
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4 select-none animate-fadeIn"
+    >
       {/* Contenedor del Modal */}
-      <div className="relative w-full max-w-sm bg-[#121217] border border-gold-border rounded-[32px] overflow-hidden shadow-[0_20px_50px_rgba(0,0,0,0.9)] flex flex-col max-h-[92vh]">
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="relative w-full max-w-sm bg-[#121217] border border-gold-border rounded-[32px] overflow-hidden shadow-[0_20px_50px_rgba(0,0,0,0.9)] flex flex-col max-h-[92vh]"
+      >
         {/* Botón de Cierre Superior */}
         <button
           type="button"
@@ -87,7 +93,7 @@ export default function ActiveCouponModal({
         {/* 1. Header con Imagen de la Promo */}
         <div className="relative w-full h-36 bg-[#1A1A22] shrink-0">
           <img
-            src={coupon.imagen}
+            src={coupon.imagen || '/logo.webp'}
             alt={coupon.titulo}
             className={`w-full h-full object-cover ${isPaused ? 'grayscale opacity-50' : ''}`}
           />

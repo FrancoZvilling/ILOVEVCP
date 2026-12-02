@@ -14,7 +14,8 @@ import {
   LocateFixed,
   Sparkles,
   Plus,
-  Minus
+  Minus,
+  Loader2
 } from 'lucide-react';
 import { categoriasMock } from '../../data/mocks/categorias';
 import { calculateDistanceKm, formatDistanceLabel } from '../../utils/geoLocation';
@@ -123,15 +124,21 @@ export default function MapView({
   const [selectedExploreBusiness, setSelectedExploreBusiness] = useState(null);
   const [isFiltersExpanded, setIsFiltersExpanded] = useState(false);
 
-  // GPS local en vivo
+  // GPS local en vivo y estados de carga claros para el usuario
   const [liveCoords, setLiveCoords] = useState(userCoords);
   const [mapToast, setMapToast] = useState(null);
   const [routeSummary, setRouteSummary] = useState(null);
+  const [isMapInitializing, setIsMapInitializing] = useState(true);
+  const [isSwitchingLayer, setIsSwitchingLayer] = useState(false);
+  const [isLocatingGps, setIsLocatingGps] = useState(false);
+  const [isCalculatingRoute, setIsCalculatingRoute] = useState(false);
+  const [isLoadingTiles, setIsLoadingTiles] = useState(false);
 
   // Referencias del motor vectorial MapLibre GL
   const mapContainerRef = useRef(null);
   const mapInstanceRef = useRef(null);
   const markersRef = useRef([]);
+  const tileLoadingTimerRef = useRef(null);
 
   useEffect(() => {
     if (userCoords) setLiveCoords(userCoords);
@@ -202,6 +209,7 @@ export default function MapView({
   useEffect(() => {
     if (!mapContainerRef.current || mapInstanceRef.current) return undefined;
     let isCancelled = false;
+    setIsMapInitializing(true);
 
     getLatitudDarkGoldStyle().then((style) => {
       if (isCancelled || !mapContainerRef.current) return;
@@ -225,6 +233,28 @@ export default function MapView({
 
       map.on('style.load', () => {
         setStyleRevision((r) => r + 1);
+        setIsSwitchingLayer(false);
+      });
+
+      map.on('load', () => {
+        setIsMapInitializing(false);
+      });
+
+      map.on('dataloading', () => {
+        if (tileLoadingTimerRef.current) return;
+        tileLoadingTimerRef.current = setTimeout(() => {
+          setIsLoadingTiles(true);
+        }, 320);
+      });
+
+      map.on('idle', () => {
+        if (tileLoadingTimerRef.current) {
+          clearTimeout(tileLoadingTimerRef.current);
+          tileLoadingTimerRef.current = null;
+        }
+        setIsMapInitializing(false);
+        setIsSwitchingLayer(false);
+        setIsLoadingTiles(false);
       });
 
       mapInstanceRef.current = map;
@@ -233,6 +263,10 @@ export default function MapView({
 
     return () => {
       isCancelled = true;
+      if (tileLoadingTimerRef.current) {
+        clearTimeout(tileLoadingTimerRef.current);
+        tileLoadingTimerRef.current = null;
+      }
       markersRef.current.forEach((m) => m.remove());
       markersRef.current = [];
       if (mapInstanceRef.current) {
@@ -240,6 +274,48 @@ export default function MapView({
         mapInstanceRef.current = null;
       }
     };
+  }, []);
+
+  // 1b. Si el usuario abre el mapa y todavía no tenemos sus coords GPS, intentar ubicarlo con indicador visual
+  useEffect(() => {
+    if (liveCoords || !navigator.geolocation) return undefined;
+    let cancelled = false;
+
+    const runInitialGps = () => {
+      setIsLocatingGps(true);
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          if (cancelled) return;
+          const nextCoords = {
+            lat: pos.coords.latitude,
+            lng: pos.coords.longitude
+          };
+          setLiveCoords(nextCoords);
+          if (onUpdateUserCoords) onUpdateUserCoords(nextCoords);
+          setIsLocatingGps(false);
+        },
+        () => {
+          if (!cancelled) setIsLocatingGps(false);
+        },
+        { enableHighAccuracy: true, timeout: 8000, maximumAge: 15000 }
+      );
+    };
+
+    if (navigator.permissions?.query) {
+      navigator.permissions
+        .query({ name: 'geolocation' })
+        .then((perm) => {
+          if (!cancelled && perm.state === 'granted') {
+            runInitialGps();
+          }
+        })
+        .catch(() => {});
+    }
+
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // 2. Cambiar estilo en vivo (Dark Luxury & Gold Vectorial ↔ Satélite Real)
@@ -250,6 +326,7 @@ export default function MapView({
     prevLayerRef.current = mapLayer;
 
     let cancelled = false;
+    setIsSwitchingLayer(true);
     const switchStyle = async () => {
       const nextStyle =
         mapLayer === 'satellite'
@@ -257,6 +334,8 @@ export default function MapView({
           : await getLatitudDarkGoldStyle();
       if (!cancelled && mapInstanceRef.current) {
         mapInstanceRef.current.setStyle(nextStyle);
+      } else if (!cancelled) {
+        setIsSwitchingLayer(false);
       }
     };
     switchStyle();
@@ -461,6 +540,7 @@ export default function MapView({
 
       // Solicitar recorrido real caminando por calles vía OSRM (100% gratis)
       let cancelled = false;
+      setIsCalculatingRoute(true);
       const osrmUrl = `https://router.project-osrm.org/route/v1/foot/${radarOrigin.lng},${radarOrigin.lat};${destLng},${destLat}?overview=full&geometries=geojson`;
 
       fetch(osrmUrl)
@@ -482,10 +562,14 @@ export default function MapView({
         })
         .catch(() => {
           // Si OSRM no responde, queda la línea dorada directa
+        })
+        .finally(() => {
+          if (!cancelled) setIsCalculatingRoute(false);
         });
 
       return () => {
         cancelled = true;
+        setIsCalculatingRoute(false);
       };
     }
     return undefined;
@@ -503,10 +587,21 @@ export default function MapView({
     currentZone?.nombre
   ]);
 
-  // Botón Recentrar GPS real
+  // Botón Recentrar GPS real (con indicador visual inmediato + actualización de precisión)
   const handleRecenterGps = () => {
     const map = mapInstanceRef.current;
+
+    // Si ya tenemos una coordenada GPS previa, volamos al instante mientras refrescamos la precisión real
+    if (liveCoords && map) {
+      map.flyTo({
+        center: [liveCoords.lng, liveCoords.lat],
+        zoom: Math.max(map.getZoom(), 14.8),
+        duration: 550
+      });
+    }
+
     if (navigator.geolocation) {
+      setIsLocatingGps(true);
       navigator.geolocation.getCurrentPosition(
         (pos) => {
           const nextCoords = {
@@ -521,12 +616,14 @@ export default function MapView({
             map.flyTo({
               center: [nextCoords.lng, nextCoords.lat],
               zoom: 15,
-              duration: 750
+              duration: 700
             });
           }
+          setIsLocatingGps(false);
           showToast('Ubicación GPS actualizada');
         },
         () => {
+          setIsLocatingGps(false);
           if (map) {
             map.flyTo({
               center: [radarOrigin.lng, radarOrigin.lat],
@@ -536,7 +633,7 @@ export default function MapView({
           }
           showToast(`Centrado en ${currentZone?.nombre || 'tu zona'}`);
         },
-        { enableHighAccuracy: true, timeout: 5000 }
+        { enableHighAccuracy: true, timeout: 8000, maximumAge: 10000 }
       );
     } else if (map) {
       map.flyTo({
@@ -573,20 +670,28 @@ export default function MapView({
     }))
   ];
 
+  // Mensaje dinámico para la pestañita de carga debajo de los filtros
+  const loadingStatusMessage = isLocatingGps
+    ? 'Buscando tu ubicación GPS...'
+    : isMapInitializing
+    ? `Cargando mapa de ${currentZone?.nombre || 'tu zona'}...`
+    : isSwitchingLayer
+    ? mapLayer === 'satellite'
+      ? 'Cargando vista satelital...'
+      : 'Cargando estilo Dark Gold...'
+    : isCalculatingRoute
+    ? 'Calculando recorrido por calles...'
+    : isLoadingTiles
+    ? 'Cargando zona del mapa...'
+    : null;
+
   return (
     <div className="relative w-full h-full min-h-screen bg-[#0B0B0E] text-[#F5F5F7] flex flex-col justify-between overflow-hidden select-none pb-20">
-      {/* Notificación flotante Toast */}
-      {mapToast && (
-        <div className="fixed top-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-[#141418]/95 border border-[#D4AF37]/70 text-[#F5D77F] text-xs font-bold shadow-2xl animate-fadeIn whitespace-nowrap">
-          {mapToast}
-        </div>
-      )}
-
       {/* ========================================================
           1. BARRA SUPERIOR (Cambia según MODO RUTA vs EXPLORAR)
          ======================================================== */}
-      {mode === 'route' && activeBusiness ? (
-        <div className="relative z-30 pt-4 px-4">
+      <div className="relative z-30 pt-4 px-4">
+        {mode === 'route' && activeBusiness ? (
           <div className="bg-[#121318]/95 backdrop-blur-xl border border-gold-border/60 rounded-2xl p-3 flex items-center justify-between gap-2 shadow-xl">
             <div className="flex items-center gap-2.5 min-w-0">
               <button
@@ -614,9 +719,7 @@ export default function MapView({
               Ver todos
             </button>
           </div>
-        </div>
-      ) : (
-        <div className="relative z-30 pt-4 px-4">
+        ) : (
           <div className="bg-[#121318]/95 backdrop-blur-xl border border-gold-border/50 rounded-3xl p-3.5 shadow-2xl transition-all duration-300">
             <button
               type="button"
@@ -715,8 +818,26 @@ export default function MapView({
               </div>
             )}
           </div>
-        </div>
-      )}
+        )}
+
+        {/* Mini pestaña flotante de estado (Carga de mapa / GPS / Capa / Ruta) o Toast */}
+        {(loadingStatusMessage || mapToast) && (
+          <div className="mt-2.5 flex justify-center pointer-events-none animate-fadeIn">
+            {loadingStatusMessage ? (
+              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#121318]/92 backdrop-blur-xl border border-[#D4AF37]/60 shadow-[0_8px_24px_rgba(0,0,0,0.75)]">
+                <Loader2 className="w-3.5 h-3.5 text-[#F5D77F] animate-spin shrink-0" />
+                <span className="text-[11px] font-semibold text-[#FAF6EE] tracking-wide whitespace-nowrap">
+                  {loadingStatusMessage}
+                </span>
+              </div>
+            ) : (
+              <div className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#141418]/95 backdrop-blur-xl border border-[#D4AF37]/70 text-[#F5D77F] text-[11px] font-bold shadow-2xl whitespace-nowrap">
+                {mapToast}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
 
       {/* ========================================================
           2. CAPA VECTORIAL REAL (MAPLIBRE GL + OPENFREEMAP DARK GOLD)
@@ -755,10 +876,19 @@ export default function MapView({
           <button
             type="button"
             onClick={handleRecenterGps}
+            disabled={isLocatingGps}
             title="Centrar en mi ubicación GPS"
-            className="w-10 h-10 rounded-full bg-[#121318]/92 backdrop-blur-md border border-gold-border/60 flex items-center justify-center text-[#E5C07B] hover:text-white shadow-xl cursor-pointer hover:border-[#D4AF37] transition-all"
+            className={`w-10 h-10 rounded-full backdrop-blur-md border flex items-center justify-center shadow-xl transition-all ${
+              isLocatingGps
+                ? 'bg-[#1C1A14] border-[#F5D77F] text-[#F5D77F] shadow-[0_0_16px_rgba(212,175,55,0.45)] cursor-wait'
+                : 'bg-[#121318]/92 border-gold-border/60 text-[#E5C07B] hover:text-white hover:border-[#D4AF37] cursor-pointer'
+            }`}
           >
-            <LocateFixed className="w-5 h-5 stroke-[1.9]" />
+            {isLocatingGps ? (
+              <Loader2 className="w-5 h-5 animate-spin stroke-[2.2]" />
+            ) : (
+              <LocateFixed className="w-5 h-5 stroke-[1.9]" />
+            )}
           </button>
           <button
             type="button"

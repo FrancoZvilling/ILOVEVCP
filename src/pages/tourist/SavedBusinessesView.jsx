@@ -7,7 +7,7 @@ import {
   Navigation, 
   ArrowRight, 
   Compass,
-  UtensilsCrossed,
+  Store,
   Calendar,
   Bookmark,
   Clock,
@@ -31,10 +31,15 @@ export default function SavedBusinessesView({
   const totalSaved = savedBusinesses.length + savedEvents.length;
 
   const handleOpenEventMap = (evento) => {
-    const lat = evento.coordenadas?.lat || -31.4200;
-    const lng = evento.coordenadas?.lng || -64.4980;
-    const url = `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`;
-    window.open(url, '_blank');
+    const lat = Number(evento.coordenadas?.lat);
+    const lng = Number(evento.coordenadas?.lng);
+    const hasCoords = !Number.isNaN(lat) && !Number.isNaN(lng) && lat !== 0 && lng !== 0;
+    const url = hasCoords
+      ? `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`
+      : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+          `${evento.direccion || evento.lugar || evento.titulo}, Argentina`
+        )}`;
+    window.open(url, '_blank', 'noopener,noreferrer');
   };
 
   return (
@@ -76,7 +81,7 @@ export default function SavedBusinessesView({
               : 'text-gray-400 hover:text-white'
           }`}
         >
-          <UtensilsCrossed className="w-3.5 h-3.5" />
+          <Store className="w-3.5 h-3.5" />
           <span>Locales</span>
           <span className={`px-1.5 py-0.2 rounded-full text-[9px] font-extrabold ${
             activeSubTab === 'locales'
@@ -154,10 +159,10 @@ export default function SavedBusinessesView({
                 <div className="flex gap-3.5">
                   <div 
                     onClick={() => onSelectBusiness && onSelectBusiness(comercio)}
-                    className="relative w-24 h-24 rounded-2xl overflow-hidden shrink-0 bg-[#1C1C22] cursor-pointer"
+                    className="relative w-24 h-24 rounded-2xl overflow-hidden shrink-0 bg-[#1C1C22] cursor-pointer flex items-center justify-center"
                   >
                     <img
-                      src={comercio.fotos?.[0]}
+                      src={comercio.fotos?.[0] || '/logo.webp'}
                       alt={comercio.nombre}
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                     />
@@ -187,9 +192,14 @@ export default function SavedBusinessesView({
                           {comercio.rating}
                         </span>
                         <span className="text-gray-400">({comercio.reviewsCount})</span>
-                        <span className="text-gray-500">•</span>
-                        <span className="text-green-400 font-medium text-[10px]">Abierto</span>
                       </div>
+
+                      {comercio.horario && (
+                        <div className="flex items-center gap-1 text-[10px] text-gray-400 mt-1">
+                          <Clock className="w-3 h-3 text-[#C9A66B] shrink-0" />
+                          <span className="truncate">{comercio.horario}</span>
+                        </div>
+                      )}
                     </div>
 
                     <div className="flex items-center gap-1 text-[10px] text-gray-400 pt-1">
@@ -274,10 +284,10 @@ export default function SavedBusinessesView({
                     className="w-20 h-24 rounded-2xl bg-gradient-to-b from-[#221F16] via-[#1A1812] to-[#121216] border border-gold-border/60 flex flex-col items-center justify-center shrink-0 shadow-md cursor-pointer group-hover:border-[#D4AF37] transition-colors"
                   >
                     <span className="text-[10px] uppercase font-bold text-[#E5C07B] tracking-wider leading-none">
-                      {evento.fechaCorta?.mes || 'NOV'}
+                      {evento.fechaCorta?.mes || 'PROX'}
                     </span>
                     <span className="text-2xl font-black text-[#FAF6EE] font-serif leading-tight mt-1">
-                      {evento.fechaCorta?.dia || '15'}
+                      {evento.fechaCorta?.dia || '--'}
                     </span>
                   </div>
 

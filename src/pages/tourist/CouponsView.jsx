@@ -140,10 +140,10 @@ export default function CouponsView({
                     {/* Miniatura con Descuento */}
                     <div
                       onClick={() => onOpenCouponModal(coupon)}
-                      className="relative w-24 h-24 rounded-xl overflow-hidden shrink-0 bg-[#1C1C22] cursor-pointer"
+                      className="relative w-24 h-24 rounded-xl overflow-hidden shrink-0 bg-[#1C1C22] cursor-pointer flex items-center justify-center"
                     >
                       <img
-                        src={coupon.imagen}
+                        src={coupon.imagen || '/logo.webp'}
                         alt={coupon.titulo}
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                       />
@@ -258,9 +258,9 @@ export default function CouponsView({
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <img
-                      src={coupon.imagen}
+                      src={coupon.imagen || '/logo.webp'}
                       alt={coupon.titulo}
-                      className={`w-16 h-16 rounded-xl object-cover shrink-0 ${
+                      className={`w-16 h-16 rounded-xl object-cover shrink-0 bg-[#1C1C22] ${
                         coupon.isPaused ? 'grayscale' : ''
                       }`}
                     />

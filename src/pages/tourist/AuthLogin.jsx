@@ -582,7 +582,14 @@ export default function AuthLogin({
       </div>
 
       {/* Modal de Términos y Condiciones */}
-      {showTerms && <TermsModal onClose={() => setShowTerms(false)} />}
+      {showTerms && (
+        <TermsModal
+          onClose={() => {
+            setAcceptedTerms(true);
+            setShowTerms(false);
+          }}
+        />
+      )}
     </div>
   );
 }

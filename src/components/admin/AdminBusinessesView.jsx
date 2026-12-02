@@ -11,6 +11,12 @@ import {
   MapPin
 } from 'lucide-react';
 import { categoriasMock } from '../../data/mocks/categorias';
+import ScheduleBuilderInput from '../common/ScheduleBuilderInput';
+import WhatsappInput from '../common/WhatsappInput';
+import {
+  parseArgentinaWhatsapp,
+  validateArgentinaWhatsapp
+} from '../../utils/contactFormatters';
 
 export default function AdminBusinessesView({
   businesses = [],
@@ -80,12 +86,25 @@ export default function AdminBusinessesView({
       categoriaId: biz.categoriaId || availableCategories[0]?.id || 'gastronomia',
       direccion: biz.direccion || '',
       horario: biz.horario || '',
-      whatsapp: biz.whatsapp || ''
+      whatsapp: biz.whatsapp || '',
+      descripcion: biz.descripcion || ''
     });
   };
 
   const handleSaveEdit = async (e, bizId) => {
     e.preventDefault();
+    if (editForm.whatsapp && editForm.whatsapp.trim()) {
+      const parsedWa = parseArgentinaWhatsapp(editForm.whatsapp);
+      const waCheck = validateArgentinaWhatsapp(
+        parsedWa.areaCode,
+        parsedWa.localNumber
+      );
+      if (!waCheck.valid) {
+        showFeedback('error', `WhatsApp: ${waCheck.reason}`);
+        return;
+      }
+    }
+
     const res = onUpdateBusiness
       ? await onUpdateBusiness(bizId, editForm)
       : { ok: true };
@@ -284,9 +303,9 @@ export default function AdminBusinessesView({
                 {/* Fila Superior: Foto, Identidad y Botones Editar / Eliminar */}
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-start gap-3 min-w-0">
-                    <div className="relative w-14 h-14 rounded-2xl overflow-hidden shrink-0 border border-white/10 bg-[#0B0B0E]">
+                    <div className="relative w-14 h-14 rounded-2xl overflow-hidden shrink-0 border border-white/10 bg-[#0B0B0E] flex items-center justify-center">
                       <img
-                        src={biz.fotos?.[0]}
+                        src={biz.fotos?.[0] || '/logo.webp'}
                         alt={biz.nombre}
                         className="w-full h-full object-cover"
                       />
@@ -531,34 +550,36 @@ export default function AdminBusinessesView({
                       />
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2">
-                      <div className="space-y-1">
-                        <label className="text-[10px] text-gray-400 block">
-                          Horarios
-                        </label>
-                        <input
-                          type="text"
-                          value={editForm.horario}
-                          onChange={(e) =>
-                            setEditForm({ ...editForm, horario: e.target.value })
-                          }
-                          className="w-full bg-[#141418] border border-white/10 focus:border-[#D4AF37] rounded-xl px-3 py-2 text-xs text-white focus:outline-none"
-                        />
-                      </div>
+                    <ScheduleBuilderInput
+                      value={editForm.horario}
+                      onChange={(formattedSchedule) =>
+                        setEditForm((prev) => ({ ...prev, horario: formattedSchedule }))
+                      }
+                      label="Horarios de atención"
+                    />
 
-                      <div className="space-y-1">
-                        <label className="text-[10px] text-gray-400 block">
-                          WhatsApp
-                        </label>
-                        <input
-                          type="text"
-                          value={editForm.whatsapp}
-                          onChange={(e) =>
-                            setEditForm({ ...editForm, whatsapp: e.target.value })
-                          }
-                          className="w-full bg-[#141418] border border-white/10 focus:border-[#D4AF37] rounded-xl px-3 py-2 text-xs text-white focus:outline-none"
-                        />
-                      </div>
+                    <WhatsappInput
+                      value={editForm.whatsapp}
+                      onChange={(formattedWhatsapp) =>
+                        setEditForm((prev) => ({ ...prev, whatsapp: formattedWhatsapp }))
+                      }
+                      label="WhatsApp comercial"
+                      required={false}
+                    />
+
+                    <div className="space-y-1">
+                      <label className="text-[10px] text-gray-400 block">
+                        Descripción pública del comercio
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={editForm.descripcion}
+                        onChange={(e) =>
+                          setEditForm({ ...editForm, descripcion: e.target.value })
+                        }
+                        placeholder="Descripción visible en la ficha del turista..."
+                        className="w-full bg-[#141418] border border-white/10 focus:border-[#D4AF37] rounded-xl px-3 py-2 text-xs text-white focus:outline-none resize-none"
+                      />
                     </div>
 
                     <button

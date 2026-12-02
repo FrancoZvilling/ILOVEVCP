@@ -121,6 +121,35 @@
     - Buscador en tiempo real de direcciones vía OpenStreetMap Nominatim + botón GPS con reverse geocoding en el Paso 1 del Alta B2B, dejando el mapa del Paso 2 ya pre-ubicado (con pin dorado arrastrable para máxima precisión).
     - Selector de horarios estandarizado de 2 franjas configurables (días, `Abierto`/`Cerrado`, cajas fijas `Desde`/`Hasta` y soporte de horario cortado/doble turno), reflejado en filas limpias dentro de la ficha del local y tarjetas.
     - Campo WhatsApp comercial dividido en 3 cajas fijas (`+54 9` + código de área sin 0 + número sin 15, validación exacta de 10 dígitos) y sanitizador `buildWhatsappDirectUrl` con mensaje precargado `"¡Hola <Local>! Te contacto desde la app LATITUD."`.
+  - **Creación y edición de nuevos Rubros Oficiales desde Moderación Admin (`categoryIcons.jsx`, `AdminModerationView.jsx`, `databaseService.js`, `App.jsx`, `Home.jsx`, `BusinessRegisterView.jsx`, `AdminMetricsView.jsx`):**
+    - Al moderar un comercio que sugirió un rubro nuevo (ej. `"Informática"` o `"Indumentaria Deportiva"`), el Admin puede elegir **"Crear rubro oficial"**, editar libremente el nombre (ej. `"Indumentaria"`), definir un subtítulo opcional y elegir un ícono del catálogo (preseleccionado automáticamente según el nombre).
+    - Al aprobar, el rubro se guarda en `public.categorias` en Supabase (con Realtime activo) y aparece de inmediato en el Inicio, filtros del Mapa, Registro B2B y Panel de Administración para todos los futuros comercios.
+  - **Revisión Integral Pre-Entrega — Bloque 1 (Base, Seguridad, Storage, PWA y Limpieza):**
+    - Verificados `.gitignore`, `supabaseClient.js` (guardia anti-`service_role`), `manifest.json`, `sw.js`, `index.html`, Realtime y ausencia de fugas de mocks en producción.
+    - Endurecidos `storageService.js` (sufijo aleatorio anti-colisión en subidas paralelas desde cámara iOS/Android + `URL.revokeObjectURL` tras subir) e `imageOptimizer.js` (fallback automático a `image/jpeg` si Safari retorna `image/png` para cumplir con la política MIME del bucket).
+    - Limpiados archivos legacy sin uso (`googleMapsService.js`, `googleMapsStyle.js`, `carlos-paz-dark-map.jpg`, `icons.svg`, assets de plantilla Vite) y desinstalado `leaflet` sin uso (`0` vulnerabilidades).
+  - **Revisión Integral Pre-Entrega — Bloque 2 (Onboarding, Auth, Términos, GPS y Zonas):**
+    - Corregido Deep Link `?zona=...` de cartelería QR (antes se buscaba contra el mock inicial antes de recibir las localidades reales desde Supabase) y preservación de Deep Links (`?zona=` y `?comercio=`) mediante `sessionStorage` a través de Google OAuth.
+    - Corregido bug en `ZoneSelector.jsx` donde actualizaciones Realtime de localidades reabrían el modal de GPS aunque el usuario ya hubiera decidido.
+    - Unificada lógica de `handleLoginSuccess` (evita abrir innecesariamente el selector de zona a usuarios que ya tienen zona guardada o vienen de un Deep Link, y sincroniza `firstName`/`lastName`), pulido texto CTA de `OnboardingLanding.jsx` y limpieza de `isPasswordRecovery` en `handleLogout`.
+  - **Revisión Integral Pre-Entrega — Bloque 3 (Inicio, Buscador, Eventos, Ficha del Comercio y Mapa):**
+    - Agregada la sección **"Sobre el local"** (`descripcion`) + subtítulo (`eslogan`) en `BusinessDetail.jsx` (antes no se mostraba la descripción cargada por el comercio), eliminadas fotos de respaldo genéricas de restaurantes y asegurado reseteo de modales al cambiar de ficha.
+    - Mejorado el buscador en `Home.jsx` con normalización de acentos (`NFD`) y búsqueda por nombre oficial del rubro + descripción del comercio, más fallback seguro si un local no tiene fotos.
+    - Corregidos `EventsFeed.jsx` (eliminada duplicación del evento Hero en la lista cuando hay 1 solo evento, badge `DESTACADO` condicional real y texto genérico multitenant) y `EventDetailModal.jsx` (cierre al tocar el fondo oscuro y ruta Google Maps con fallback real por dirección/lugar).
+  - **Revisión Integral Pre-Entrega — Bloque 4 (Cupones QR, Guardados y Perfil / Seguridad):**
+    - `SecurityModal.jsx` + `App.jsx`: eliminados el teléfono demo hardcodeado, el `alert()` de navegador y el falso éxito optimista; ahora espera confirmación real de Supabase (teléfono y contraseña) mostrando errores claros inline.
+    - `ActiveCouponModal.jsx` + `App.jsx`: detecta correctamente cuando el comercio padre fue pausado (`isPaused`), permite cerrar tocando el fondo oscuro y protege imágenes faltantes.
+    - `SavedBusinessesView.jsx` + `App.jsx`: usa distancias GPS reales (`businessesWithRealDistance`), excluye locales/eventos pausados manteniendo `savedCount` sincronizado, trackea `vistas_perfil` / `clics_ruta_mapa` al navegar desde guardados, reemplaza el falso estado `"Abierto"` por horarios reales e ícono genérico `Store`.
+    - `ProfileView.jsx`: reemplazado el toggle sin efecto de notificaciones por etiqueta transparente `"Próximamente"` (planificadas para Fase 2).
+  - **Revisión Integral Pre-Entrega — Bloque 5 (Flujo Comerciante: Alta B2B, Escáner QR, Mi Local y Métricas):**
+    - Corregido bug real en `MerchantBusinessManager.jsx` donde actualizaciones Realtime (ej. nueva vista de un turista en el local) re-disparaban el `useEffect` y borraban fotos recién subidas o textos sin guardar del comerciante; ahora el formulario solo se resetea al cambiar de sucursal (`business?.id`).
+    - Eliminado fallback de foto de comida de Unsplash al crear promociones en comercios sin foto, agregado aviso orientativo en `MerchantQrScanner.jsx` si el local aún no creó promociones y normalizado ID de cámara (`latitud-qr-reader-*`) y fallbacks de avatar en `MerchantDashboard.jsx`.
+  - **Revisión Integral Pre-Entrega — Bloque 6 (Panel de Administración General — Backoffice completo):**
+    - `AdminBusinessesView.jsx`: estandarizados los campos de **Horarios** (`ScheduleBuilderInput`) y **WhatsApp** (`WhatsappInput` con validación real) + agregado campo editable de **Descripción**, unificando el 100% de los formularios de comercios de la app.
+    - `AdminEventsView.jsx`: corregido bug donde editar un evento pausado lo reactivaba involuntariamente (`activo` ahora se preserva al editar) y normalizado el badge `★ Destacados`.
+    - `AdminMetricsView.jsx` y `AdminLocalitiesView.jsx`: corregido color del badge `PAUSADO` en la vista Drill-Down, fallbacks seguros de imágenes (`/logo.webp`) y cierre del modal QR tocando el fondo oscuro.
+  - **Revisión Integral Pre-Entrega — Bloque 7 (Cierre y Verificación Final Primera Entrega):**
+    - Ejecutados `npm run lint` (`oxlint`: **0 errores** en 55 archivos), barrido de seguridad/secretos/branding (**0 claves expuestas**, **0 menciones a la marca vieja**, **0 `alert()`/`confirm()`**, **0 textos `"Premium"`** en UI, `.env.local` fuera de Git) y `npm run build` final con emisión verificada del Web Worker de MapLibre GL. **App lista para Primera Entrega en producción.**
 
 ---
 

@@ -532,7 +532,8 @@ export async function approvePendingBusinessInDb(
   finalLocalidadId,
   finalCategoriaId,
   markAsFeatured,
-  newLocalityToInsert = null
+  newLocalityToInsert = null,
+  newCategoryToInsert = null
 ) {
   if (!isSupabaseConfigured || !supabase) return { ok: true, error: null };
 
@@ -551,6 +552,24 @@ export async function approvePendingBusinessInDb(
     if (locErr) {
       console.error('[DB approvePendingBusinessInDb/localidades]', locErr.message);
       return { ok: false, error: locErr.message };
+    }
+  }
+
+  if (newCategoryToInsert) {
+    const { error: catErr } = await supabase.from('categorias').upsert({
+      id: newCategoryToInsert.id,
+      nombre: newCategoryToInsert.nombre,
+      icono: newCategoryToInsert.icono || 'Tag',
+      beneficio_max: newCategoryToInsert.beneficioMax || 'Descuentos Exclusivos',
+      palabras_clave: Array.isArray(newCategoryToInsert.palabrasClave)
+        ? newCategoryToInsert.palabrasClave
+        : [newCategoryToInsert.nombre.toLowerCase()],
+      orden: Number(newCategoryToInsert.orden ?? 99),
+      activa: true
+    });
+    if (catErr) {
+      console.error('[DB approvePendingBusinessInDb/categorias]', catErr.message);
+      return { ok: false, error: catErr.message };
     }
   }
 

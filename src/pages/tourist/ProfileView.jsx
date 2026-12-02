@@ -46,7 +46,6 @@ export default function ProfileView({
   onRoleChange,
   onLogout
 }) {
-  const [notificationsActive, setNotificationsActive] = useState(true);
   const [isEditingName, setIsEditingName] = useState(false);
   const [firstNameDraft, setFirstNameDraft] = useState('');
   const [lastNameDraft, setLastNameDraft] = useState('');
@@ -478,8 +477,8 @@ export default function ProfileView({
 
         {/* Grupo 2: Preferencias y Legales */}
         <div className="bg-[#141418] border border-white/5 rounded-3xl overflow-hidden shadow-md divide-y divide-white/5">
-          {/* Notificaciones */}
-          <div className="p-4 flex items-center justify-between">
+          {/* Notificaciones (planificadas para Fase 2) */}
+          <div className="p-4 flex items-center justify-between opacity-80">
             <div className="flex items-center gap-3">
               <div className="w-9 h-9 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center text-gray-300">
                 <Bell className="w-4 h-4" />
@@ -489,25 +488,14 @@ export default function ProfileView({
                   Notificaciones de Promociones
                 </span>
                 <span className="text-[11px] text-gray-400">
-                  Alertas de nuevos beneficios cerca tuyo
+                  Alertas push de nuevos beneficios cerca tuyo
                 </span>
               </div>
             </div>
 
-            {/* Switch Toggle */}
-            <button
-              type="button"
-              onClick={() => setNotificationsActive(!notificationsActive)}
-              className={`w-12 h-6 rounded-full transition-colors relative cursor-pointer ${
-                notificationsActive ? 'bg-[#D4AF37]' : 'bg-gray-700'
-              }`}
-            >
-              <div
-                className={`w-5 h-5 rounded-full bg-white transition-transform absolute top-0.5 ${
-                  notificationsActive ? 'right-0.5' : 'left-0.5'
-                }`}
-              />
-            </button>
+            <span className="px-2.5 py-1 rounded-full bg-white/5 border border-white/10 text-[10px] font-bold text-gray-400 shrink-0">
+              Próximamente
+            </span>
           </div>
 
           {/* Términos y Privacidad (GPS) */}

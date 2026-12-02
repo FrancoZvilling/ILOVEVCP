@@ -89,9 +89,9 @@ export default function MerchantDashboard({
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-3 min-w-0">
             {/* Avatar / Miniatura del Local */}
-            <div className="relative w-11 h-11 rounded-2xl overflow-hidden border border-gold-border/60 shrink-0 bg-[#141418] shadow-md">
+            <div className="relative w-11 h-11 rounded-2xl overflow-hidden border border-gold-border/60 shrink-0 bg-[#141418] shadow-md flex items-center justify-center">
               <img
-                src={business.fotos?.[0]}
+                src={business.fotos?.[0] || '/logo.webp'}
                 alt={business.nombre}
                 className="w-full h-full object-cover"
               />

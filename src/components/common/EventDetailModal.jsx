@@ -40,14 +40,22 @@ export default function EventDetailModal({
   };
 
   const handleOpenGoogleMaps = () => {
-    const lat = evento.coordenadas?.lat || -31.4200;
-    const lng = evento.coordenadas?.lng || -64.4980;
-    const url = `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`;
-    window.open(url, '_blank');
+    const lat = Number(evento.coordenadas?.lat);
+    const lng = Number(evento.coordenadas?.lng);
+    const hasCoords = !Number.isNaN(lat) && !Number.isNaN(lng) && lat !== 0 && lng !== 0;
+    const url = hasCoords
+      ? `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`
+      : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+          `${evento.direccion || evento.lugar || evento.titulo}, Argentina`
+        )}`;
+    window.open(url, '_blank', 'noopener,noreferrer');
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/85 backdrop-blur-md animate-fadeIn select-none">
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/85 backdrop-blur-md animate-fadeIn select-none"
+    >
       <div 
         className="relative w-full max-w-lg max-h-[92vh] overflow-y-auto no-scrollbar bg-[#0E0F14] border border-gold-border/60 rounded-t-[32px] sm:rounded-3xl shadow-[0_20px_60px_rgba(0,0,0,0.95)] flex flex-col animate-slideUp"
         onClick={(e) => e.stopPropagation()}
