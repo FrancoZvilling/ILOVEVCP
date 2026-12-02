@@ -1,5 +1,14 @@
-const CACHE_NAME = 'latitud-pwa-cache-v2';
-const APP_SHELL = ['/', '/index.html', '/manifest.json', '/logo.webp'];
+const CACHE_NAME = 'latitud-pwa-cache-v3';
+const APP_SHELL = [
+  '/',
+  '/index.html',
+  '/logo.webp',
+  '/icons/favicon-32.png?v=3',
+  '/icons/icon-192.png?v=3',
+  '/icons/icon-512.png?v=3',
+  '/icons/icon-maskable-512.png?v=3',
+  '/icons/apple-touch-icon.png?v=3'
+];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -29,22 +38,28 @@ self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET') return;
 
-  // Navegación HTML: Network-First con fallback a caché para soporte offline
-  if (request.mode === 'navigate') {
+  const url = new URL(request.url);
+
+  // Manifiesto y navegación HTML: SIEMPRE Network-First para reflejar nombre/íconos nuevos de inmediato
+  if (
+    request.mode === 'navigate' ||
+    url.pathname === '/manifest.json'
+  ) {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          const copy = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+          if (response && response.status === 200) {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+          }
           return response;
         })
-        .catch(() => caches.match('/index.html'))
+        .catch(() => caches.match(request).then((res) => res || caches.match('/index.html')))
     );
     return;
   }
 
   // Recursos estáticos del mismo origen: Stale-While-Revalidate
-  const url = new URL(request.url);
   if (url.origin === self.location.origin) {
     event.respondWith(
       caches.match(request).then((cachedResponse) => {

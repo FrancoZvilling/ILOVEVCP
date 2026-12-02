@@ -1,27 +1,35 @@
 {
-  "name": "LATITUD | Guía Oficial & Beneficios",
+  "id": "/?app=latitud",
+  "name": "LATITUD",
   "short_name": "LATITUD",
-  "description": "Guía turística multitenant, descuentos exclusivos con cupones QR, mapa interactivo y cartelera de eventos culturales.",
+  "description": "Guía turística oficial, beneficios exclusivos con cupones QR, mapa interactivo y cartelera de eventos.",
   "start_url": "/?source=pwa",
   "scope": "/",
   "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
   "orientation": "portrait-primary",
-  "background_color": "#0B0B0E",
+  "background_color": "#000000",
   "theme_color": "#0B0B0E",
   "lang": "es-AR",
   "categories": ["travel", "lifestyle", "food", "shopping"],
   "icons": [
     {
-      "src": "/logo.webp",
-      "sizes": "512x512",
-      "type": "image/webp",
-      "purpose": "any maskable"
+      "src": "/icons/icon-192.png?v=3",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
     },
     {
-      "src": "/favicon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
+      "src": "/icons/icon-512.png?v=3",
+      "sizes": "512x512",
+      "type": "image/png",
       "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable-512.png?v=3",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ]
 }
