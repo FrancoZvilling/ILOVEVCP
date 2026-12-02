@@ -16,10 +16,15 @@ import {
   Sparkles,
   X,
   CheckCircle2,
-  Images
+  Images,
+  Clock
 } from 'lucide-react';
 import { reviewsMock } from '../../data/mocks/reviews';
 import { comerciosMock } from '../../data/mocks/comercios';
+import {
+  buildWhatsappDirectUrl,
+  splitScheduleForDisplay
+} from '../../utils/contactFormatters';
 
 export default function BusinessDetail({
   comercio,
@@ -292,12 +297,39 @@ export default function BusinessDetail({
             <span className="text-xs text-gray-400">({liveReviewsCount} reseñas)</span>
           </div>
 
-          {/* Dirección y Horarios */}
-          <div className="flex items-start gap-2 text-xs text-gray-400 mt-2.5">
-            <MapPin className="w-4 h-4 text-[#E5C07B] shrink-0 mt-0.5" />
-            <span>
-              {comercio.direccion} — <span className="text-gray-300">{comercio.horario}</span>
-            </span>
+          {/* Tarjeta Estandarizada de Dirección y Horarios */}
+          <div className="mt-3 p-3 rounded-2xl bg-[#141418] border border-white/5 space-y-2.5">
+            <div className="flex items-start gap-2 text-xs text-gray-300">
+              <MapPin className="w-4 h-4 text-[#E5C07B] shrink-0 mt-0.5" />
+              <span className="leading-snug">{comercio.direccion}</span>
+            </div>
+
+            <div className="flex items-start gap-2 pt-2 border-t border-white/5">
+              <Clock className="w-4 h-4 text-[#E5C07B] shrink-0 mt-0.5" />
+              <div className="flex-1 min-w-0 space-y-1.5">
+                {splitScheduleForDisplay(comercio.horario).map((slot, idx) => (
+                  <div
+                    key={idx}
+                    className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-xs"
+                  >
+                    {slot.days && (
+                      <span className="font-semibold text-[#F5D77F]">
+                        {slot.days}
+                      </span>
+                    )}
+                    <span
+                      className={
+                        slot.isClosed
+                          ? 'px-2 py-0.5 rounded-md bg-red-500/15 border border-red-500/30 text-[10px] font-bold text-red-300'
+                          : 'text-gray-300 font-medium'
+                      }
+                    >
+                      {slot.hours}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
           </div>
         </div>
 
@@ -315,8 +347,16 @@ export default function BusinessDetail({
           <button
             type="button"
             onClick={() => {
+              const waUrl = buildWhatsappDirectUrl(
+                comercio.whatsapp,
+                comercio.nombre
+              );
+              if (!waUrl) {
+                showToast('Este comercio aún no cargó un WhatsApp válido.');
+                return;
+              }
               if (onTrackWhatsappClick) onTrackWhatsappClick(comercio.id);
-              window.open(`https://wa.me/${comercio.whatsapp?.replace(/\+/g, '')}`, '_blank');
+              window.open(waUrl, '_blank', 'noopener,noreferrer');
             }}
             className="flex items-center justify-center gap-1.5 py-3 px-2 rounded-xl bg-gold-gradient text-[#0B0B0E] text-xs font-bold transition-all shadow-gold-glow/20 hover:brightness-105 cursor-pointer"
           >

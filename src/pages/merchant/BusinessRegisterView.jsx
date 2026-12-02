@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   ChevronLeft,
   Store,
@@ -31,6 +31,14 @@ import { localidadesMock } from '../../data/mocks/localidades';
 import { categoriasMock } from '../../data/mocks/categorias';
 import { uploadMultipleOptimizedWebpImages } from '../../services/storageService';
 import LeafletLocationPicker from '../../components/common/LeafletLocationPicker';
+import ScheduleBuilderInput from '../../components/common/ScheduleBuilderInput';
+import WhatsappInput from '../../components/common/WhatsappInput';
+import {
+  DEFAULT_SCHEDULE_STATE,
+  formatScheduleStateToString,
+  parseArgentinaWhatsapp,
+  validateArgentinaWhatsapp
+} from '../../utils/contactFormatters';
 
 export default function BusinessRegisterView({
   localities = [],
@@ -58,7 +66,13 @@ export default function BusinessRegisterView({
   const [citySearchResults, setCitySearchResults] = useState([]);
   const [isSearchingCity, setIsSearchingCity] = useState(false);
 
-  // Estados específicos del Paso 2 (Mapa Interactivo Leaflet + GPS Real + Nominatim)
+  // Autocompletado en tiempo real de dirección exacta (Paso 1 -> pre-ubica el mapa del Paso 2)
+  const [addressSuggestions, setAddressSuggestions] = useState([]);
+  const [isSearchingAddress, setIsSearchingAddress] = useState(false);
+  const [showAddressDropdown, setShowAddressDropdown] = useState(false);
+  const skipNextAddressFetchRef = useRef(false);
+
+  // Estados específicos de Ubicación (Mapa Interactivo + GPS Real + Nominatim)
   const [locationMethod, setLocationMethod] = useState('pin'); // 'link' | 'pin'
   const [isLocationSynced, setIsLocationSynced] = useState(false);
   const [isLocatingGps, setIsLocatingGps] = useState(false);
@@ -75,7 +89,7 @@ export default function BusinessRegisterView({
     categoriaId: availableCategories[0]?.id || 'gastronomia',
     customCategoria: '',
     direccion: '',
-    horario: '',
+    horario: formatScheduleStateToString(DEFAULT_SCHEDULE_STATE),
     whatsapp: '',
     descripcion: '',
     // Paso 2: Ubicación & Fotos
@@ -90,6 +104,110 @@ export default function BusinessRegisterView({
   const handleChange = (field, value) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
     if (errorMsg) setErrorMsg('');
+  };
+
+  // Devuelve nombre + provincia de la localidad actualmente seleccionada para acotar búsquedas
+  const getActiveCityQueryLabel = () => {
+    const selectedLoc = availableLocalities.find(
+      (l) => l.id === formData.localidadId
+    );
+    if (formData.localidadId === 'other' && formData.customLocalidadSynced) {
+      return `${formData.customLocalidadSynced.nombre}, ${
+        formData.customLocalidadSynced.provincia || 'Argentina'
+      }`;
+    }
+    return `${selectedLoc?.nombre || ''}, ${selectedLoc?.provincia || 'Argentina'}`;
+  };
+
+  // Formatea de forma limpia una dirección devuelta por OpenStreetMap Nominatim
+  const formatNominatimAddress = (place) => {
+    const addr = place?.address || {};
+    const road =
+      addr.road ||
+      addr.pedestrian ||
+      addr.footway ||
+      addr.path ||
+      addr.square ||
+      place?.display_name?.split(',')[0] ||
+      '';
+    const house = addr.house_number ? ` ${addr.house_number}` : '';
+    const city =
+      addr.city ||
+      addr.town ||
+      addr.village ||
+      addr.suburb ||
+      addr.municipality ||
+      '';
+    if (road && city) return `${road}${house}, ${city}`;
+    if (road) return `${road}${house}`;
+    return place?.display_name?.split(',').slice(0, 2).join(', ') || '';
+  };
+
+  // Buscador en vivo de direcciones mientras el comerciante escribe en el Paso 1
+  useEffect(() => {
+    const query = formData.direccion.trim();
+    if (skipNextAddressFetchRef.current) {
+      skipNextAddressFetchRef.current = false;
+      return undefined;
+    }
+    if (query.length < 4 || step !== 1) {
+      setAddressSuggestions([]);
+      setIsSearchingAddress(false);
+      return undefined;
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      setIsSearchingAddress(true);
+      try {
+        const cityLabel = getActiveCityQueryLabel();
+        const fullQuery = `${query}, ${cityLabel}, Argentina`;
+        const url = `https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&countrycodes=ar&limit=5&q=${encodeURIComponent(
+          fullQuery
+        )}`;
+        const res = await fetch(url, {
+          headers: { Accept: 'application/json' },
+          signal: controller.signal
+        });
+        if (!res.ok) throw new Error('Error de red');
+        const data = await res.json();
+        if (Array.isArray(data)) {
+          setAddressSuggestions(data);
+          setShowAddressDropdown(true);
+        }
+      } catch (err) {
+        if (err?.name !== 'AbortError') {
+          setAddressSuggestions([]);
+        }
+      } finally {
+        setIsSearchingAddress(false);
+      }
+    }, 450);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [formData.direccion, formData.localidadId, formData.customLocalidadSynced, step]);
+
+  const handleSelectAddressSuggestion = (place) => {
+    const cleanAddress = formatNominatimAddress(place);
+    const lat = Number(Number(place.lat).toFixed(5));
+    const lng = Number(Number(place.lon).toFixed(5));
+    skipNextAddressFetchRef.current = true;
+    setFormData((prev) => ({
+      ...prev,
+      direccion: cleanAddress || prev.direccion,
+      coordenadas: { lat, lng }
+    }));
+    setIsLocationSynced(true);
+    setAddressSuggestions([]);
+    setShowAddressDropdown(false);
+    setLocationHint(
+      'Dirección pre-ubicada desde el buscador. Podés arrastrar el pin dorado en el mapa para máxima exactitud.'
+    );
+    setErrorMsg('');
   };
 
   // Búsqueda REAL de nueva ciudad en Argentina usando OpenStreetMap Nominatim (gratis, sin tarjeta)
@@ -190,7 +308,7 @@ export default function BusinessRegisterView({
   };
 
   // Detección real del GPS del celular (cuando el comerciante está en el local)
-  const handleDetectGps = () => {
+  const handleDetectGps = (fillAddressIfEmpty = false) => {
     if (!navigator.geolocation) {
       setErrorMsg(
         'Tu navegador no soporta detección GPS. Tocá o arrastrá el pin en el mapa.'
@@ -202,29 +320,54 @@ export default function BusinessRegisterView({
     setLocationHint('');
 
     navigator.geolocation.getCurrentPosition(
-      (pos) => {
+      async (pos) => {
+        const lat = Number(pos.coords.latitude.toFixed(5));
+        const lng = Number(pos.coords.longitude.toFixed(5));
+
         setFormData((prev) => ({
           ...prev,
-          coordenadas: {
-            lat: Number(pos.coords.latitude.toFixed(5)),
-            lng: Number(pos.coords.longitude.toFixed(5))
-          }
+          coordenadas: { lat, lng }
         }));
         setIsLocationSynced(true);
         setLocationHint(
-          'Ubicación GPS detectada con precisión. Podés arrastrar el pin si necesitás ajustarlo.'
+          'Ubicación GPS detectada con precisión. En el mapa del Paso 2 podés ajustar el pin si hace falta.'
         );
+
+        // Si se llamó desde Paso 1 (o la dirección estaba vacía), intentamos completar la calle gratis vía Nominatim reverse
+        if (fillAddressIfEmpty || !formData.direccion.trim()) {
+          try {
+            const revUrl = `https://nominatim.openstreetmap.org/reverse?format=json&addressdetails=1&lat=${lat}&lon=${lng}`;
+            const res = await fetch(revUrl, {
+              headers: { Accept: 'application/json' }
+            });
+            if (res.ok) {
+              const place = await res.json();
+              const resolvedAddr = formatNominatimAddress(place);
+              if (resolvedAddr) {
+                skipNextAddressFetchRef.current = true;
+                setFormData((prev) => ({
+                  ...prev,
+                  direccion: resolvedAddr,
+                  coordenadas: { lat, lng }
+                }));
+              }
+            }
+          } catch {
+            // Si reverse geocoding falla, igual quedan las coordenadas exactas guardadas
+          }
+        }
+
         setIsLocatingGps(false);
       },
       (err) => {
         setIsLocatingGps(false);
         if (err?.code === 1) {
           setErrorMsg(
-            'Permiso de GPS denegado. Activá la ubicación o tocá directamente en el mapa.'
+            'Permiso de GPS denegado. Activá la ubicación o buscá tu calle manualmente.'
           );
         } else {
           setErrorMsg(
-            'No se pudo obtener tu señal GPS. Tocá el punto exacto en el mapa o usá "Ubicar dirección".'
+            'No se pudo obtener tu señal GPS. Buscá tu dirección o fijá el pin en el mapa.'
           );
         }
       },
@@ -233,25 +376,18 @@ export default function BusinessRegisterView({
   };
 
   // Geocodificador gratuito con OpenStreetMap Nominatim a partir de la dirección cargada en Paso 1
-  const handleGeocodeAddress = async () => {
-    const selectedLoc = availableLocalities.find(
-      (l) => l.id === formData.localidadId
-    );
-    const cityLabel =
-      formData.localidadId === 'other'
-        ? `${formData.customLocalidadSynced?.nombre || ''}, ${
-            formData.customLocalidadSynced?.provincia || ''
-          }`
-        : `${selectedLoc?.nombre || ''}, ${selectedLoc?.provincia || 'Argentina'}`;
-
+  const handleGeocodeAddress = async ({ silentOnError = false } = {}) => {
+    const cityLabel = getActiveCityQueryLabel();
     const fullQuery = `${formData.direccion.trim()}, ${cityLabel}, Argentina`;
     if (!formData.direccion.trim()) {
-      setErrorMsg('Completá la dirección en el Paso 1 para buscarla en el mapa.');
+      if (!silentOnError) {
+        setErrorMsg('Completá la dirección en el Paso 1 para buscarla en el mapa.');
+      }
       return;
     }
 
     setIsGeocodingAddress(true);
-    setErrorMsg('');
+    if (!silentOnError) setErrorMsg('');
     setLocationHint('');
 
     try {
@@ -271,7 +407,7 @@ export default function BusinessRegisterView({
         }));
         setIsLocationSynced(true);
         setLocationHint(
-          'Dirección encontrada en el mapa. Ajustá el pin dorado si hace falta mayor precisión.'
+          'Dirección pre-ubicada en el mapa. Ajustá el pin dorado si hace falta mayor precisión.'
         );
       } else {
         setLocationHint(
@@ -279,9 +415,11 @@ export default function BusinessRegisterView({
         );
       }
     } catch {
-      setErrorMsg(
-        'No se pudo buscar la dirección ahora. Tocá directamente tu ubicación en el mapa.'
-      );
+      if (!silentOnError) {
+        setErrorMsg(
+          'No se pudo buscar la dirección ahora. Tocá directamente tu ubicación en el mapa.'
+        );
+      }
     } finally {
       setIsGeocodingAddress(false);
     }
@@ -358,16 +496,23 @@ export default function BusinessRegisterView({
 
   const handleNextFromStep1 = (e) => {
     e.preventDefault();
-    if (
-      !formData.nombre.trim() ||
-      !formData.direccion.trim() ||
-      !formData.whatsapp.trim()
-    ) {
+    if (!formData.nombre.trim() || !formData.direccion.trim()) {
       setErrorMsg(
-        'Por favor completá el nombre del local, dirección exacta y WhatsApp de contacto.'
+        'Por favor completá el nombre del local y la dirección exacta.'
       );
       return;
     }
+
+    const parsedWa = parseArgentinaWhatsapp(formData.whatsapp);
+    const waCheck = validateArgentinaWhatsapp(
+      parsedWa.areaCode,
+      parsedWa.localNumber
+    );
+    if (!waCheck.valid) {
+      setErrorMsg(`WhatsApp comercial: ${waCheck.reason}`);
+      return;
+    }
+
     if (formData.localidadId === 'other' && !formData.customLocalidadSynced) {
       setErrorMsg(
         'Por favor buscá y seleccioná tu localidad de la lista para sincronizar sus coordenadas.'
@@ -378,8 +523,16 @@ export default function BusinessRegisterView({
       setErrorMsg('Por favor indicá el nombre del rubro de tu comercio.');
       return;
     }
+
     setErrorMsg('');
+    setShowAddressDropdown(false);
     setStep(2);
+
+    // Si el comerciante escribió su dirección sin elegir sugerencia del desplegable,
+    // pre-ubicamos automáticamente el mapa del Paso 2 con esa dirección
+    if (!isLocationSynced) {
+      handleGeocodeAddress({ silentOnError: true });
+    }
   };
 
   const handleNextFromStep2 = async (e) => {
@@ -826,7 +979,7 @@ export default function BusinessRegisterView({
             </div>
 
             {/* Tarjeta de Contacto y Horarios */}
-            <div className="bg-[#141418] border border-white/5 rounded-3xl p-4 sm:p-5 space-y-4 shadow-lg">
+            <div className="bg-[#141418] border border-white/5 rounded-3xl p-4 sm:p-5 space-y-5 shadow-lg">
               <div className="flex items-center gap-2 pb-2 border-b border-white/5">
                 <Phone className="w-4 h-4 text-[#E5C07B]" />
                 <h2 className="text-xs uppercase tracking-wider text-[#C9A66B] font-bold">
@@ -834,58 +987,122 @@ export default function BusinessRegisterView({
                 </h2>
               </div>
 
-              {/* Dirección Física */}
-              <div className="space-y-1.5">
-                <label className="text-[11px] font-semibold text-gray-300 flex items-center gap-1">
-                  <MapPin className="w-3.5 h-3.5 text-[#E5C07B]" />
-                  <span>
-                    Dirección exacta <span className="text-[#E5C07B]">*</span>
-                  </span>
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={formData.direccion}
-                  onChange={(e) => handleChange('direccion', e.target.value)}
-                  placeholder="Ej. Av. Costanera 340, Villa Carlos Paz"
-                  className="w-full bg-[#0B0B0E] border border-white/10 focus:border-[#D4AF37] rounded-2xl px-4 py-3 text-xs text-white placeholder-gray-600 focus:outline-none focus:ring-1 focus:ring-[#D4AF37] transition-all"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {/* Horarios */}
-                <div className="space-y-1.5">
+              {/* Dirección Física con Buscador en Tiempo Real + GPS */}
+              <div className="space-y-2 relative">
+                <div className="flex items-center justify-between gap-2">
                   <label className="text-[11px] font-semibold text-gray-300 flex items-center gap-1">
-                    <Clock className="w-3.5 h-3.5 text-[#E5C07B]" />
-                    <span>Horarios de atención</span>
-                  </label>
-                  <input
-                    type="text"
-                    value={formData.horario}
-                    onChange={(e) => handleChange('horario', e.target.value)}
-                    placeholder="Ej. 12:00 a 00:00 hs"
-                    className="w-full bg-[#0B0B0E] border border-white/10 focus:border-[#D4AF37] rounded-2xl px-4 py-3 text-xs text-white placeholder-gray-600 focus:outline-none focus:ring-1 focus:ring-[#D4AF37] transition-all"
-                  />
-                </div>
-
-                {/* WhatsApp */}
-                <div className="space-y-1.5">
-                  <label className="text-[11px] font-semibold text-gray-300 flex items-center gap-1">
-                    <Phone className="w-3.5 h-3.5 text-[#E5C07B]" />
+                    <MapPin className="w-3.5 h-3.5 text-[#E5C07B]" />
                     <span>
-                      WhatsApp comercial <span className="text-[#E5C07B]">*</span>
+                      Dirección exacta <span className="text-[#E5C07B]">*</span>
                     </span>
                   </label>
-                  <input
-                    type="tel"
-                    required
-                    value={formData.whatsapp}
-                    onChange={(e) => handleChange('whatsapp', e.target.value)}
-                    placeholder="+54 9 3541 ..."
-                    className="w-full bg-[#0B0B0E] border border-white/10 focus:border-[#D4AF37] rounded-2xl px-4 py-3 text-xs text-white placeholder-gray-600 focus:outline-none focus:ring-1 focus:ring-[#D4AF37] transition-all"
-                  />
+                  {isLocationSynced && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-[9px] font-bold text-emerald-400">
+                      <CheckCircle2 className="w-2.5 h-2.5" />
+                      Pre-ubicada en mapa
+                    </span>
+                  )}
                 </div>
+
+                <div className="flex gap-2">
+                  <div className="relative flex-1">
+                    <input
+                      type="text"
+                      required
+                      value={formData.direccion}
+                      onFocus={() => {
+                        if (addressSuggestions.length > 0) {
+                          setShowAddressDropdown(true);
+                        }
+                      }}
+                      onChange={(e) => {
+                        handleChange('direccion', e.target.value);
+                        setIsLocationSynced(false);
+                      }}
+                      placeholder="Escribí calle y altura (ej. Av. San Martín 340)"
+                      className="w-full bg-[#0B0B0E] border border-white/10 focus:border-[#D4AF37] rounded-2xl pl-4 pr-9 py-3 text-xs text-white placeholder-gray-600 focus:outline-none focus:ring-1 focus:ring-[#D4AF37] transition-all"
+                    />
+                    <div className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500 pointer-events-none">
+                      {isSearchingAddress ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-[#E5C07B]" />
+                      ) : (
+                        <Search className="w-3.5 h-3.5" />
+                      )}
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={isLocatingGps}
+                    onClick={() => handleDetectGps(true)}
+                    title="Detectar mi calle y coordenadas con GPS"
+                    className="px-3 rounded-2xl bg-[#1C1A14] border border-[#D4AF37]/40 hover:border-[#D4AF37] text-[#F5D77F] text-[11px] font-bold flex items-center gap-1.5 shrink-0 cursor-pointer transition-all disabled:opacity-60"
+                  >
+                    {isLocatingGps ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Navigation className="w-3.5 h-3.5" />
+                    )}
+                    <span>GPS</span>
+                  </button>
+                </div>
+
+                {/* Desplegable de sugerencias reales en tiempo real */}
+                {showAddressDropdown && addressSuggestions.length > 0 && (
+                  <div className="bg-[#0E0E13] border border-[#D4AF37]/40 rounded-2xl p-1.5 space-y-1 shadow-2xl max-h-52 overflow-y-auto animate-fadeIn">
+                    <div className="flex items-center justify-between px-2 py-1">
+                      <span className="text-[9px] font-bold uppercase tracking-wider text-[#C9A66B]">
+                        Tocá tu dirección para pre-ubicar el mapa
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setShowAddressDropdown(false)}
+                        className="text-gray-500 hover:text-white cursor-pointer"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                    {addressSuggestions.map((place, idx) => (
+                      <button
+                        key={place.place_id || idx}
+                        type="button"
+                        onClick={() => handleSelectAddressSuggestion(place)}
+                        className="w-full text-left px-2.5 py-2 rounded-xl hover:bg-[#1C1A14] transition-colors flex items-start gap-2 cursor-pointer"
+                      >
+                        <MapPin className="w-3.5 h-3.5 text-[#E5C07B] shrink-0 mt-0.5" />
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs font-semibold text-white truncate">
+                            {formatNominatimAddress(place)}
+                          </div>
+                          <div className="text-[10px] text-gray-500 truncate">
+                            {place.display_name}
+                          </div>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <p className="text-[10px] text-gray-500 leading-snug">
+                  Al elegir una sugerencia o usar GPS, el mapa del Paso 2 ya aparece centrado en tu local para que ajustes el pin con exactitud.
+                </p>
               </div>
+
+              {/* Horarios de Atención Estandarizados (2 bloques fijos) */}
+              <ScheduleBuilderInput
+                value={formData.horario}
+                onChange={(formattedSchedule) =>
+                  handleChange('horario', formattedSchedule)
+                }
+              />
+
+              {/* WhatsApp Comercial Estandarizado (+54 9 + Cód. Área + Número) */}
+              <WhatsappInput
+                value={formData.whatsapp}
+                onChange={(formattedWhatsapp) =>
+                  handleChange('whatsapp', formattedWhatsapp)
+                }
+              />
 
               {/* Descripción */}
               <div className="space-y-1.5">
@@ -997,7 +1214,7 @@ export default function BusinessRegisterView({
                   <button
                     type="button"
                     disabled={isLocatingGps}
-                    onClick={handleDetectGps}
+                    onClick={() => handleDetectGps(false)}
                     className="w-full py-2.5 px-3 rounded-xl bg-[#0B0B0E] border border-[#D4AF37]/40 hover:border-[#D4AF37] text-[11px] font-semibold text-[#F5D77F] flex items-center justify-center gap-1.5 cursor-pointer transition-all disabled:opacity-60"
                   >
                     {isLocatingGps ? (
@@ -1013,7 +1230,7 @@ export default function BusinessRegisterView({
                   <button
                     type="button"
                     disabled={isGeocodingAddress}
-                    onClick={handleGeocodeAddress}
+                    onClick={() => handleGeocodeAddress()}
                     className="w-full py-2.5 px-3 rounded-xl bg-[#0B0B0E] border border-white/15 hover:border-[#D4AF37]/60 text-[11px] font-semibold text-gray-200 hover:text-white flex items-center justify-center gap-1.5 cursor-pointer transition-all disabled:opacity-60"
                   >
                     {isGeocodingAddress ? (

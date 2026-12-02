@@ -21,6 +21,12 @@ import {
   Loader2
 } from 'lucide-react';
 import { uploadMultipleOptimizedWebpImages } from '../../services/storageService';
+import ScheduleBuilderInput from '../common/ScheduleBuilderInput';
+import WhatsappInput from '../common/WhatsappInput';
+import {
+  parseArgentinaWhatsapp,
+  validateArgentinaWhatsapp
+} from '../../utils/contactFormatters';
 
 function generateUniquePromoCode(businessName = 'LOCAL', discount = 'VIP') {
   const prefix =
@@ -316,6 +322,18 @@ export default function MerchantBusinessManager({
         'Una de las fotos no se guardó en la nube. Quitala y volvé a subirla.'
       );
       return;
+    }
+
+    if (whatsappInput.trim()) {
+      const parsedWa = parseArgentinaWhatsapp(whatsappInput);
+      const waCheck = validateArgentinaWhatsapp(
+        parsedWa.areaCode,
+        parsedWa.localNumber
+      );
+      if (!waCheck.valid) {
+        showBusinessMessage('error', `WhatsApp: ${waCheck.reason}`);
+        return;
+      }
     }
 
     setIsSavingBusiness(true);
@@ -743,33 +761,20 @@ export default function MerchantBusinessManager({
           />
         </div>
 
-        {/* Horarios */}
-        <div className="space-y-1.5">
-          <label className="text-[11px] font-semibold text-gray-300 flex items-center gap-1">
-            <Clock className="w-3.5 h-3.5 text-[#E5C07B]" />
-            <span>Horarios de atención</span>
-          </label>
-          <input
-            type="text"
-            value={horarioInput}
-            onChange={(e) => setHorarioInput(e.target.value)}
-            className="w-full bg-[#0B0B0E] border border-white/10 focus:border-[#D4AF37] rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none"
-          />
-        </div>
+        {/* Horarios Estandarizados (2 bloques fijos) */}
+        <ScheduleBuilderInput
+          value={horarioInput}
+          onChange={setHorarioInput}
+          label="Horarios de atención"
+        />
 
-        {/* WhatsApp */}
-        <div className="space-y-1.5">
-          <label className="text-[11px] font-semibold text-gray-300 flex items-center gap-1">
-            <Phone className="w-3.5 h-3.5 text-[#E5C07B]" />
-            <span>WhatsApp de reservas / consultas</span>
-          </label>
-          <input
-            type="tel"
-            value={whatsappInput}
-            onChange={(e) => setWhatsappInput(e.target.value)}
-            className="w-full bg-[#0B0B0E] border border-white/10 focus:border-[#D4AF37] rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none"
-          />
-        </div>
+        {/* WhatsApp Estandarizado (+54 9 + Cód. Área + Número) */}
+        <WhatsappInput
+          value={whatsappInput}
+          onChange={setWhatsappInput}
+          label="WhatsApp de reservas / consultas"
+          required={false}
+        />
 
         {/* Descripción pública */}
         <div className="space-y-1.5">

@@ -867,6 +867,13 @@ export default function MapView({
                   {selectedExploreBusiness.eslogan || selectedExploreBusiness.direccion}
                 </p>
 
+                {selectedExploreBusiness.horario && (
+                  <p className="text-[10px] text-[#C9A66B] truncate mt-1 flex items-center gap-1">
+                    <Clock className="w-3 h-3 shrink-0" />
+                    <span className="truncate">{selectedExploreBusiness.horario}</span>
+                  </p>
+                )}
+
                 <div className="flex items-center gap-2 mt-1.5 text-xs">
                   <span className="text-[#F5D77F] font-bold flex items-center gap-0.5">
                     ★ {selectedExploreBusiness.rating}

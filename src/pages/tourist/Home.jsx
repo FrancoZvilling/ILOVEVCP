@@ -13,7 +13,8 @@ import {
   Tag,
   Calendar,
   Search,
-  X
+  X,
+  Clock
 } from 'lucide-react';
 import { categoriasMock } from '../../data/mocks/categorias';
 import { comerciosMock } from '../../data/mocks/comercios';
@@ -365,6 +366,14 @@ export default function Home({ currentZone, userName = '', categories = categori
                     ) : (
                       <div className="mt-2 inline-flex items-center gap-1.5 text-[11px] font-medium text-gray-400 bg-white/5 px-2 py-0.5 rounded-md">
                         <span>Comercio Adherido</span>
+                      </div>
+                    )}
+
+                    {/* Horario estandarizado compacto */}
+                    {comercio.horario && (
+                      <div className="flex items-center gap-1.5 text-[11px] text-gray-400 mt-1.5">
+                        <Clock className="w-3 h-3 text-[#C9A66B] shrink-0" />
+                        <span className="truncate">{comercio.horario}</span>
                       </div>
                     )}
 

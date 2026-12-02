@@ -1,3 +1,12 @@
+import * as maplibregl from 'maplibre-gl';
+import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
+
+// Configurar explícitamente la URL del Web Worker de MapLibre GL v6 para que
+// Vite (dev y build en Vercel) emita y sirva el archivo correctamente sin 404.
+if (typeof maplibregl.setWorkerUrl === 'function' && maplibreWorkerUrl) {
+  maplibregl.setWorkerUrl(maplibreWorkerUrl);
+}
+
 const OPENFREEMAP_DARK_STYLE_URL = 'https://tiles.openfreemap.org/styles/dark';
 
 let cachedLatitudDarkGoldStyle = null;
