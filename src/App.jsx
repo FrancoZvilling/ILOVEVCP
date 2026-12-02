@@ -26,6 +26,7 @@ import { eventosMock } from './data/mocks/eventos';
 import { reviewsMock } from './data/mocks/reviews';
 import { supabase, isSupabaseConfigured } from './lib/supabaseClient';
 import {
+  buildInitials,
   fetchCurrentUserProfile,
   logoutUser,
   updateOwnProfileFields,
@@ -1264,6 +1265,34 @@ export default function App() {
                     onOpenSecurity={() => setShowSecurityModal(true)}
                     onOpenTerms={() => setShowTermsModal(true)}
                     onRegisterBusiness={() => setShowBusinessRegister(true)}
+                    onUpdateName={async ({ firstName, lastName }) => {
+                      const cleanFirst = (firstName || '').trim();
+                      const cleanLast = (lastName || '').trim();
+                      const nextFullName = [cleanFirst, cleanLast]
+                        .filter(Boolean)
+                        .join(' ');
+                      const nextInitials = buildInitials(
+                        cleanFirst,
+                        cleanLast,
+                        userProfile.email
+                      );
+
+                      const res = await updateOwnProfileFields({
+                        nombre: cleanFirst,
+                        apellido: cleanLast,
+                        iniciales: nextInitials
+                      });
+                      if (res && res.ok === false) return res;
+
+                      setUserProfile((prev) => ({
+                        ...prev,
+                        nombre: nextFullName,
+                        firstName: cleanFirst,
+                        lastName: cleanLast,
+                        iniciales: nextInitials
+                      }));
+                      return { ok: true, error: null };
+                    }}
                     onRoleChange={handleProtectedRoleSwitch}
                     onLogout={handleLogout}
                   />

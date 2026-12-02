@@ -77,6 +77,8 @@ export async function fetchCurrentUserProfile() {
   return {
     id: profile.id,
     nombre: fullName || profile.email?.split('@')[0] || 'Usuario',
+    firstName: profile.nombre || '',
+    lastName: profile.apellido || '',
     email: profile.email,
     telefono: profile.whatsapp || '',
     iniciales:
@@ -264,13 +266,16 @@ export async function updateUserPassword(newPassword) {
  * Guarda la localidad preferida o teléfono del usuario en su perfil privado (protegido por RLS)
  */
 export async function updateOwnProfileFields(fields = {}) {
-  if (!isSupabaseConfigured || !supabase) return;
+  if (!isSupabaseConfigured || !supabase) return { ok: true, error: null };
 
   const { data: sessionData } = await supabase.auth.getSession();
   const userId = sessionData?.session?.user?.id;
-  if (!userId) return;
+  if (!userId) return { ok: false, error: 'Sesión no encontrada.' };
 
   const safePayload = {};
+  if (fields.nombre !== undefined) safePayload.nombre = fields.nombre;
+  if (fields.apellido !== undefined) safePayload.apellido = fields.apellido;
+  if (fields.iniciales !== undefined) safePayload.iniciales = fields.iniciales;
   if (fields.whatsapp !== undefined) safePayload.whatsapp = fields.whatsapp;
   if (fields.localidad_preferida_id !== undefined) {
     safePayload.localidad_preferida_id = fields.localidad_preferida_id;
@@ -279,8 +284,17 @@ export async function updateOwnProfileFields(fields = {}) {
   if (fields.ultima_lng !== undefined) safePayload.ultima_lng = fields.ultima_lng;
 
   if (Object.keys(safePayload).length > 0) {
-    await supabase.from('profiles').update(safePayload).eq('id', userId);
+    const { error } = await supabase
+      .from('profiles')
+      .update(safePayload)
+      .eq('id', userId);
+    if (error) {
+      console.error('[Auth updateOwnProfileFields]', error.message);
+      return { ok: false, error: error.message };
+    }
   }
+
+  return { ok: true, error: null };
 }
 
 /**

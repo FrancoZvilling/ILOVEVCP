@@ -1,9 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
-import { Layers } from 'lucide-react';
+import { Layers, Plus, Minus } from 'lucide-react';
 
 const DARK_GOLD_TILES_URL =
-  'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png';
+  'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 const SATELLITE_TILES_URL =
   'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
 
@@ -79,8 +79,7 @@ export default function LeafletLocationPicker({
     });
 
     const tile = L.tileLayer(DARK_GOLD_TILES_URL, {
-      attribution: '&copy; OpenStreetMap &copy; CARTO',
-      subdomains: 'abcd',
+      attribution: '&copy; OpenStreetMap',
       maxZoom: 19
     }).addTo(map);
 
@@ -142,8 +141,7 @@ export default function LeafletLocationPicker({
             maxZoom: 19
           })
         : L.tileLayer(DARK_GOLD_TILES_URL, {
-            attribution: '&copy; OpenStreetMap &copy; CARTO',
-            subdomains: 'abcd',
+            attribution: '&copy; OpenStreetMap',
             maxZoom: 19
           });
 
@@ -184,12 +182,32 @@ export default function LeafletLocationPicker({
       <div className="relative w-full h-60 rounded-2xl overflow-hidden border border-gold-border/60 shadow-inner bg-[#07090E]">
         <div
           ref={containerRef}
-          className={`w-full h-full ${
+          className={`w-full h-full ilove-leaflet-map ${
             mapLayer === 'satellite'
               ? 'ilove-map-satellite'
               : 'ilove-map-dark-gold'
           }`}
         />
+
+        {/* Botones Zoom +/- en la esquina superior izquierda */}
+        <div className="absolute top-2.5 left-2.5 z-[500] flex flex-col rounded-xl bg-[#0B0B0E]/90 backdrop-blur-md border border-gold-border/50 shadow-lg overflow-hidden">
+          <button
+            type="button"
+            onClick={() => mapRef.current?.zoomIn()}
+            title="Acercar"
+            className="w-8 h-8 flex items-center justify-center text-[#F5D77F] hover:bg-white/10 cursor-pointer border-b border-white/10"
+          >
+            <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+          </button>
+          <button
+            type="button"
+            onClick={() => mapRef.current?.zoomOut()}
+            title="Alejar"
+            className="w-8 h-8 flex items-center justify-center text-[#F5D77F] hover:bg-white/10 cursor-pointer"
+          >
+            <Minus className="w-3.5 h-3.5 stroke-[2.5]" />
+          </button>
+        </div>
 
         {/* Botón flotante para alternar Dark Gold / Satélite (ideal para ubicar techos/esquinas) */}
         <button
@@ -199,7 +217,7 @@ export default function LeafletLocationPicker({
               prev === 'dark-gold' ? 'satellite' : 'dark-gold'
             )
           }
-          className="absolute top-2.5 right-2.5 z-[400] px-2.5 py-1.5 rounded-xl bg-[#0B0B0E]/90 backdrop-blur-md border border-gold-border/50 text-[10px] font-bold text-[#F5D77F] flex items-center gap-1 shadow-lg hover:border-[#D4AF37] cursor-pointer"
+          className="absolute top-2.5 right-2.5 z-[500] px-2.5 py-1.5 rounded-xl bg-[#0B0B0E]/90 backdrop-blur-md border border-gold-border/50 text-[10px] font-bold text-[#F5D77F] flex items-center gap-1 shadow-lg hover:border-[#D4AF37] cursor-pointer"
           title="Cambiar entre mapa oscuro y vista satelital"
         >
           <Layers className="w-3 h-3" />
@@ -207,7 +225,7 @@ export default function LeafletLocationPicker({
         </button>
 
         {/* Barra inferior flotante con coordenadas exactas */}
-        <div className="absolute bottom-2 inset-x-2 z-[400] px-3 py-1.5 rounded-xl bg-[#0B0B0E]/90 backdrop-blur-md border border-white/10 flex items-center justify-between text-[10px] pointer-events-none">
+        <div className="absolute bottom-2 inset-x-2 z-[500] px-3 py-1.5 rounded-xl bg-[#0B0B0E]/90 backdrop-blur-md border border-white/10 flex items-center justify-between text-[10px] pointer-events-none">
           <span className="text-gray-300 font-mono">
             {Number(coords.lat).toFixed(5)}, {Number(coords.lng).toFixed(5)}
           </span>

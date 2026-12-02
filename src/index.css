@@ -51,16 +51,17 @@
 }
 
 /* ============================================================================
-   MAPA INTERACTIVO REAL — ESTÉTICA DARK LUXURY & GOLD (LEAFLET + CARTO DARK)
+   MAPA INTERACTIVO REAL — ESTÉTICA DARK LUXURY & GOLD (LEAFLET + OPENSTREETMAP)
    ============================================================================ */
 .ilove-leaflet-map {
   background-color: #07090e !important;
   font-family: 'Plus Jakarta Sans', Inter, sans-serif;
+  isolation: isolate;
 }
 
-/* Tinte dorado sutil y contraste nocturno elegante sobre el mapa callejero real */
+/* Transformación Dark Luxury & Gold sobre OpenStreetMap (100% gratis, sin API key ni marcas de agua) */
 .ilove-map-dark-gold .leaflet-tile-pane {
-  filter: sepia(26%) hue-rotate(352deg) saturate(125%) contrast(108%) brightness(95%);
+  filter: invert(100%) hue-rotate(180deg) sepia(30%) saturate(135%) brightness(82%) contrast(98%);
 }
 
 .ilove-map-satellite .leaflet-tile-pane {

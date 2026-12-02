@@ -15,12 +15,18 @@ import {
   Bookmark,
   Clock,
   AlertCircle,
-  Plus
+  Plus,
+  Pencil,
+  Check,
+  X,
+  Loader2
 } from 'lucide-react';
 
 export default function ProfileView({
   user = {
     nombre: '',
+    firstName: '',
+    lastName: '',
     email: '',
     telefono: '',
     iniciales: 'TU',
@@ -36,10 +42,58 @@ export default function ProfileView({
   onOpenSecurity,
   onOpenTerms,
   onRegisterBusiness,
+  onUpdateName,
   onRoleChange,
   onLogout
 }) {
   const [notificationsActive, setNotificationsActive] = useState(true);
+  const [isEditingName, setIsEditingName] = useState(false);
+  const [firstNameDraft, setFirstNameDraft] = useState('');
+  const [lastNameDraft, setLastNameDraft] = useState('');
+  const [isSavingName, setIsSavingName] = useState(false);
+  const [nameFeedback, setNameFeedback] = useState(null);
+
+  const handleStartEditName = () => {
+    const fallbackParts = String(user.nombre || '').trim().split(/\s+/);
+    setFirstNameDraft(user.firstName || fallbackParts[0] || '');
+    setLastNameDraft(
+      user.lastName || (fallbackParts.length > 1 ? fallbackParts.slice(1).join(' ') : '')
+    );
+    setNameFeedback(null);
+    setIsEditingName(true);
+  };
+
+  const handleSaveName = async (e) => {
+    e.preventDefault();
+    const cleanFirst = firstNameDraft.trim();
+    const cleanLast = lastNameDraft.trim();
+    if (!cleanFirst) {
+      setNameFeedback({ type: 'error', text: 'Ingresá al menos tu nombre.' });
+      return;
+    }
+
+    setIsSavingName(true);
+    setNameFeedback(null);
+    try {
+      const res = onUpdateName
+        ? await onUpdateName({ firstName: cleanFirst, lastName: cleanLast })
+        : { ok: true };
+
+      if (res && res.ok === false) {
+        setNameFeedback({
+          type: 'error',
+          text: res.error || 'No se pudo actualizar tu nombre.'
+        });
+        return;
+      }
+
+      setIsEditingName(false);
+      setNameFeedback({ type: 'success', text: 'Nombre actualizado en tu perfil.' });
+      setTimeout(() => setNameFeedback(null), 3000);
+    } finally {
+      setIsSavingName(false);
+    }
+  };
 
   const hasOwnedBusiness = ownedBusinesses.length > 0;
   const hasPendingBusiness = pendingOwnedBusinesses.length > 0;
@@ -202,9 +256,21 @@ export default function ProfileView({
 
           {/* Información del Usuario */}
           <div className="min-w-0 flex-1">
-            <h1 className="font-bold text-lg text-white truncate">
-              {user.nombre || 'Usuario sin sesión iniciada'}
-            </h1>
+            <div className="flex items-center gap-2">
+              <h1 className="font-bold text-lg text-white truncate">
+                {user.nombre || 'Usuario sin sesión iniciada'}
+              </h1>
+              {onUpdateName && !isEditingName && (
+                <button
+                  type="button"
+                  onClick={handleStartEditName}
+                  className="w-7 h-7 rounded-lg bg-white/5 hover:bg-[#D4AF37]/20 border border-white/10 hover:border-[#D4AF37]/50 flex items-center justify-center text-gray-400 hover:text-[#F5D77F] transition-all cursor-pointer shrink-0"
+                  title="Editar nombre y apellido"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
             <p className="text-xs text-gray-400 truncate">
               {user.email || 'Iniciá sesión para sincronizar tu cuenta'}
             </p>
@@ -215,6 +281,94 @@ export default function ProfileView({
             )}
           </div>
         </div>
+
+        {/* Editor Inline de Nombre y Apellido */}
+        {isEditingName && (
+          <form
+            onSubmit={handleSaveName}
+            className="p-3.5 rounded-2xl bg-[#0B0B0E] border border-[#D4AF37]/50 space-y-2.5 animate-fadeIn"
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-[#F5D77F]">
+                Editar tu nombre visible
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsEditingName(false);
+                  setNameFeedback(null);
+                }}
+                className="text-gray-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <input
+                type="text"
+                required
+                maxLength={40}
+                value={firstNameDraft}
+                onChange={(e) => setFirstNameDraft(e.target.value)}
+                placeholder="Nombre *"
+                className="w-full bg-[#141418] border border-white/10 focus:border-[#D4AF37] rounded-xl px-3 py-2 text-xs text-white placeholder-gray-500 focus:outline-none"
+              />
+              <input
+                type="text"
+                maxLength={40}
+                value={lastNameDraft}
+                onChange={(e) => setLastNameDraft(e.target.value)}
+                placeholder="Apellido"
+                className="w-full bg-[#141418] border border-white/10 focus:border-[#D4AF37] rounded-xl px-3 py-2 text-xs text-white placeholder-gray-500 focus:outline-none"
+              />
+            </div>
+
+            <div className="flex gap-2">
+              <button
+                type="submit"
+                disabled={isSavingName}
+                className="flex-1 py-2 rounded-xl bg-gold-gradient text-[#0B0B0E] font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer hover:brightness-105 disabled:opacity-60"
+              >
+                {isSavingName ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+                )}
+                <span>{isSavingName ? 'Guardando...' : 'Guardar nombre'}</span>
+              </button>
+              <button
+                type="button"
+                disabled={isSavingName}
+                onClick={() => {
+                  setIsEditingName(false);
+                  setNameFeedback(null);
+                }}
+                className="px-3 py-2 rounded-xl bg-white/5 text-gray-300 hover:text-white text-xs font-semibold cursor-pointer"
+              >
+                Cancelar
+              </button>
+            </div>
+          </form>
+        )}
+
+        {/* Confirmación o error al editar nombre */}
+        {nameFeedback && (
+          <div
+            className={`px-3 py-2 rounded-xl border text-[11px] font-semibold flex items-center gap-1.5 animate-fadeIn ${
+              nameFeedback.type === 'error'
+                ? 'bg-red-500/15 border-red-500/30 text-red-300'
+                : 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
+            }`}
+          >
+            {nameFeedback.type === 'error' ? (
+              <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+            ) : (
+              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+            )}
+            <span>{nameFeedback.text}</span>
+          </div>
+        )}
 
         {/* Badge de Pase Turístico */}
         <div className="p-2.5 rounded-2xl bg-gradient-to-r from-[#D4AF37]/15 via-[#1A1710] to-[#141418] border border-[#D4AF37]/30 flex items-center justify-between">

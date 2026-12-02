@@ -12,13 +12,15 @@ import {
   ChevronRight,
   ChevronDown,
   LocateFixed,
-  Sparkles
+  Sparkles,
+  Plus,
+  Minus
 } from 'lucide-react';
 import { categoriasMock } from '../../data/mocks/categorias';
 import { calculateDistanceKm, formatDistanceLabel } from '../../utils/geoLocation';
 
 const DARK_GOLD_TILES_URL =
-  'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png';
+  'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 const SATELLITE_TILES_URL =
   'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
 
@@ -218,8 +220,7 @@ export default function MapView({
     });
 
     const initialTileLayer = L.tileLayer(DARK_GOLD_TILES_URL, {
-      attribution: '&copy; OpenStreetMap &copy; CARTO',
-      subdomains: 'abcd',
+      attribution: '&copy; OpenStreetMap',
       maxZoom: 19
     }).addTo(map);
 
@@ -258,11 +259,10 @@ export default function MapView({
     const nextAttribution =
       mapLayer === 'satellite'
         ? '&copy; Esri World Imagery'
-        : '&copy; OpenStreetMap &copy; CARTO';
+        : '&copy; OpenStreetMap';
 
     tileLayerRef.current = L.tileLayer(nextUrl, {
       attribution: nextAttribution,
-      subdomains: mapLayer === 'satellite' ? undefined : 'abcd',
       maxZoom: 19
     }).addTo(map);
   }, [mapLayer]);
@@ -631,8 +631,27 @@ export default function MapView({
         <div className="absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-[#0B0B0E]/80 to-transparent pointer-events-none z-10" />
         <div className="absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-[#07090E]/85 to-transparent pointer-events-none z-10" />
 
-        {/* Controles Flotantes Funcionales a la Derecha (Recentrar GPS + Cambiar Capa) */}
-        <div className="absolute bottom-44 right-4 z-20 flex flex-col gap-2.5">
+        {/* Controles Flotantes Funcionales a la Derecha (Zoom +/-, Recentrar GPS y Cambiar Capa) */}
+        <div className="absolute bottom-44 right-4 z-[500] flex flex-col gap-2">
+          <div className="flex flex-col rounded-2xl bg-[#121318]/92 backdrop-blur-md border border-gold-border/60 shadow-xl overflow-hidden">
+            <button
+              type="button"
+              onClick={() => mapInstanceRef.current?.zoomIn()}
+              title="Acercar zoom"
+              className="w-10 h-10 flex items-center justify-center text-[#E5C07B] hover:text-white hover:bg-white/10 transition-all cursor-pointer border-b border-white/10"
+            >
+              <Plus className="w-4 h-4 stroke-[2.4]" />
+            </button>
+            <button
+              type="button"
+              onClick={() => mapInstanceRef.current?.zoomOut()}
+              title="Alejar zoom"
+              className="w-10 h-10 flex items-center justify-center text-[#E5C07B] hover:text-white hover:bg-white/10 transition-all cursor-pointer"
+            >
+              <Minus className="w-4 h-4 stroke-[2.4]" />
+            </button>
+          </div>
+
           <button
             type="button"
             onClick={handleRecenterGps}
